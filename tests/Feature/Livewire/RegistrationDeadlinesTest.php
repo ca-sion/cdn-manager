@@ -4,8 +4,10 @@ namespace Tests\Feature\Livewire;
 
 use App\Models\Run;
 use Tests\TestCase;
+use App\Models\User;
 use Livewire\Livewire;
 use Illuminate\Support\Carbon;
+use App\Filament\Pages\Settings;
 use App\Livewire\FrontRunRegistration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -140,9 +142,9 @@ class RegistrationDeadlinesTest extends TestCase
     /** @test */
     public function the_global_deadline_can_be_edited_in_the_filament_settings_page()
     {
-        $this->actingAs(\App\Models\User::factory()->create());
+        $this->actingAs(User::factory()->create());
 
-        Livewire::test(\App\Filament\Pages\Settings::class)
+        Livewire::test(Settings::class)
             ->assertFormFieldExists('registrations_deadline')
             ->fillForm(['registrations_deadline' => '2026-12-31 23:59:00', 'banana_bank_account' => '1020', 'banana_client_account' => '1100', 'banana_supplier_account' => '2000', 'banana_allocation_mode' => 'client_account'])
             ->call('save')

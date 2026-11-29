@@ -28,10 +28,10 @@ class InvoiceMailing
     protected static function commonReason(?Invoice $invoice): ?string
     {
         return match (true) {
-            $invoice === null                                 => 'aucune facture',
-            $invoice->type() === 'proforma'                   => 'facture proforma',
-            blank($invoice->client?->invoicingContactEmail)   => 'pas d\'e-mail de facturation pour le client',
-            default                                           => null,
+            $invoice === null                               => 'aucune facture',
+            $invoice->type() === 'proforma'                 => 'facture proforma',
+            blank($invoice->client?->invoicingContactEmail) => 'pas d\'e-mail de facturation pour le client',
+            default                                         => null,
         };
     }
 

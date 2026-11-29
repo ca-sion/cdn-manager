@@ -6,6 +6,7 @@ use App\Livewire\AdvertiserForm;
 use App\Livewire\AdvertiserStart;
 use App\Livewire\FrontEditClient;
 use App\Livewire\FrontListClients;
+use App\Livewire\FrontBannerPickup;
 use App\Livewire\FrontEliteManager;
 use App\Livewire\FrontGroupManager;
 use App\Livewire\FrontListProvisions;
@@ -42,6 +43,7 @@ Route::get('/pdf/elite-contract/{registration}', [PdfController::class, 'eliteCo
 Route::get('provisions', FrontListProvisions::class)->middleware(SiteProtection::class)->name('front.provisions');
 Route::get('clients', FrontListClients::class)->middleware(SiteProtection::class)->name('front.clients');
 Route::get('clients/{record}', FrontEditClient::class)->name('front.client');
+Route::get('clients/{record}/banner-pickup', FrontBannerPickup::class)->middleware('signed')->name('front.banner-pickup');
 
 Route::get('advertisers/start', AdvertiserStart::class)->name('advertisers.start');
 Route::get('advertisers/form', AdvertiserForm::class)->name('advertisers.form');

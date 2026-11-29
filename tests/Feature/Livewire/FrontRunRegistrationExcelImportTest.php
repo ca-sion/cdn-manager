@@ -2,12 +2,13 @@
 
 namespace Tests\Feature\Livewire;
 
+use App\Models\Run;
 use Tests\TestCase;
 use Livewire\Livewire;
 use OpenSpout\Common\Entity\Row;
+use Illuminate\Http\UploadedFile;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Writer\XLSX\Writer;
-use Illuminate\Http\UploadedFile;
 use App\Livewire\FrontRunRegistration;
 use OpenSpout\Common\Entity\Style\Style;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -145,9 +146,9 @@ class FrontRunRegistrationExcelImportTest extends TestCase
     // Cas réalistes : fichiers « sales » reçus de clients
     // ------------------------------------------------------------------
 
-    private function makeRun(string $name, array $attrs = []): \App\Models\Run
+    private function makeRun(string $name, array $attrs = []): Run
     {
-        return \App\Models\Run::create(array_merge([
+        return Run::create(array_merge([
             'name'                => $name,
             'available_for_types' => ['group'],
         ], $attrs));

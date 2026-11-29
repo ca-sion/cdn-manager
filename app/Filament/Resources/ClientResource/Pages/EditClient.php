@@ -18,10 +18,13 @@ use App\Filament\Actions\ClientPdfAction;
 use App\Filament\Resources\ClientResource;
 use App\Filament\Actions\ClientMailingAction;
 use App\Filament\Actions\Support\ClientMailing;
+use App\Filament\Actions\FillBannerPickupAction;
+use App\Filament\Actions\SendBannerPickupAction;
 use App\Filament\Actions\SendMediaMissingAction;
 use App\Filament\Actions\SendClientVouchersAction;
 use App\Notifications\ClientAdvertiserFormCreated;
 use App\Filament\Actions\GenerateClientInvoiceAction;
+use App\Filament\Actions\SendBannerPickupRelaunchAction;
 use App\Filament\Actions\SendMediaMissingRelaunchAction;
 use App\Filament\Actions\GenerateRegistrationInvoiceAction;
 
@@ -53,6 +56,9 @@ class EditClient extends EditRecord
                 SendClientVouchersAction::make(),
                 SendMediaMissingAction::make(),
                 SendMediaMissingRelaunchAction::make(),
+                SendBannerPickupAction::make(),
+                SendBannerPickupRelaunchAction::make(),
+                FillBannerPickupAction::make(),
                 ...collect(ClientMailing::DEFINITIONS)->keys()->map(fn (string $key) => ClientMailingAction::for($key))->all(),
             ])
                 ->label('Envois')

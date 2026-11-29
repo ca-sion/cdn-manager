@@ -32,16 +32,21 @@ use App\Filament\Actions\ClientMailingAction;
 use App\Filament\Actions\CopyEmailBulkAction;
 use App\Filament\Actions\ExportMediaBulkAction;
 use App\Filament\Actions\Support\ClientMailing;
+use App\Filament\Actions\FillBannerPickupAction;
+use App\Filament\Actions\SendBannerPickupAction;
 use App\Filament\Actions\SendMediaMissingAction;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
+use App\Filament\Actions\SendBannerPickupBulkAction;
 use App\Filament\Actions\SendMediaMissingBulkAction;
 use App\Filament\Resources\ProvisionElementResource;
 use App\Filament\Actions\GenerateClientInvoiceAction;
 use App\Filament\Actions\SendVipInvitationBulkAction;
+use App\Filament\Actions\SendBannerPickupRelaunchAction;
 use App\Filament\Actions\SendMediaMissingRelaunchAction;
 use Filament\Resources\RelationManagers\RelationManager;
 use App\Filament\Actions\BulkEditProvisionElementsAction;
+use App\Filament\Actions\SendBannerPickupRelaunchBulkAction;
 use App\Filament\Actions\SendMediaMissingRelaunchBulkAction;
 
 class ProvisionElementsRelationManager extends RelationManager
@@ -188,6 +193,15 @@ class ProvisionElementsRelationManager extends RelationManager
                     SendMediaMissingRelaunchAction::make()
                         ->visible(fn () => $this->ownerRecord instanceof Client)
                         ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
+                    SendBannerPickupAction::make()
+                        ->visible(fn () => $this->ownerRecord instanceof Client)
+                        ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
+                    SendBannerPickupRelaunchAction::make()
+                        ->visible(fn () => $this->ownerRecord instanceof Client)
+                        ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
+                    FillBannerPickupAction::make()
+                        ->visible(fn () => $this->ownerRecord instanceof Client)
+                        ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
                     DeleteAction::make(),
                     ForceDeleteAction::make(),
                     RestoreAction::make(),
@@ -209,6 +223,12 @@ class ProvisionElementsRelationManager extends RelationManager
                         ->visible(fn () => $this->ownerRecord instanceof Client)
                         ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
                     SendMediaMissingRelaunchBulkAction::make()
+                        ->visible(fn () => $this->ownerRecord instanceof Client)
+                        ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
+                    SendBannerPickupBulkAction::make()
+                        ->visible(fn () => $this->ownerRecord instanceof Client)
+                        ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
+                    SendBannerPickupRelaunchBulkAction::make()
                         ->visible(fn () => $this->ownerRecord instanceof Client)
                         ->clientUsing(fn () => $this->ownerRecord instanceof Client ? $this->ownerRecord : null),
                     BulkEditProvisionElementsAction::make(),

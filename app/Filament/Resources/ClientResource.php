@@ -13,6 +13,7 @@ use Filament\Actions\Action;
 use Filament\Schemas\Schema;
 use App\Models\ClientCategory;
 use App\Models\ClientEngagement;
+use App\Models\ProvisionElement;
 use Filament\Actions\BulkAction;
 use Filament\Actions\EditAction;
 use Filament\Resources\Resource;
@@ -23,6 +24,7 @@ use App\Enums\EngagementStatusEnum;
 use Illuminate\Contracts\View\View;
 use App\Services\ClientMergeService;
 use Filament\Forms\Components\Radio;
+use App\Enums\BannerPickupStatusEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Tabs;
@@ -48,18 +50,23 @@ use App\Filament\Actions\ClientMailingAction;
 use App\Filament\Actions\CopyEmailBulkAction;
 use App\Filament\Actions\SendInvoiceBulkAction;
 use App\Filament\Actions\Support\ClientMailing;
+use App\Filament\Actions\FillBannerPickupAction;
+use App\Filament\Actions\SendBannerPickupAction;
 use App\Filament\Actions\SendMediaMissingAction;
 use App\Filament\Actions\SendVouchersBulkAction;
 use App\Filament\Actions\ClientMailingBulkAction;
 use App\Filament\Actions\SendClientVouchersAction;
 use App\Filament\Actions\RelaunchInvoiceBulkAction;
+use App\Filament\Actions\SendBannerPickupBulkAction;
 use App\Filament\Actions\SendMediaMissingBulkAction;
 use App\Filament\Actions\SendVipInvitationBulkAction;
+use App\Filament\Actions\SendBannerPickupRelaunchAction;
 use App\Filament\Actions\SendMediaMissingRelaunchAction;
 use App\Filament\Actions\GenerateClientInvoicesBulkAction;
 use Filament\Tables\Columns\SpatieMediaLibraryImageColumn;
 use App\Filament\Resources\ClientResource\Pages\EditClient;
 use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
+use App\Filament\Actions\SendBannerPickupRelaunchBulkAction;
 use App\Filament\Actions\SendMediaMissingRelaunchBulkAction;
 use App\Filament\Resources\ClientResource\Pages\ListClients;
 use App\Filament\Resources\ClientResource\Pages\CreateClient;
@@ -284,6 +291,11 @@ class ClientResource extends Resource
                     ->badge()
                     ->color(fn (Client $record) => $record->missing_vouchers_count > 0 ? 'warning' : 'success')
                     ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('banner_pickup_status')
+                    ->label('Banderoles')
+                    ->state(fn (Client $record): ?BannerPickupStatusEnum => $record->bannerPickupStatus())
+                    ->badge()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('currentEngagement.sent_at')
                     ->label('Env. le')
                     ->date()
@@ -375,6 +387,27 @@ class ClientResource extends Resource
                                 ->where('edition_id', session('edition_id'));
                         });
                     }),
+                SelectFilter::make('banner_pickup_status')
+                    ->label('Récupération banderoles')
+                    ->options(BannerPickupStatusEnum::class)
+                    ->query(function (Builder $query, array $data): Builder {
+                        $statusValue = $data['value'] ?? null;
+                        $bannerIds = ProvisionElement::bannerProvisionIds();
+
+                        if (blank($statusValue) || $bannerIds === []) {
+                            return $query;
+                        }
+
+                        $matchingIds = Client::query()
+                            ->whereHas('currentProvisionElements', fn (Builder $q) => $q->whereIn('provision_id', $bannerIds))
+                            ->with('currentProvisionElements')
+                            ->get()
+                            ->filter(fn (Client $client): bool => $client->bannerPickupStatus()?->value === $statusValue)
+                            ->pluck('id')
+                            ->all();
+
+                        return $query->whereIn('id', $matchingIds);
+                    }),
             ])
             ->recordActions([
                 ActionGroup::make([
@@ -383,6 +416,9 @@ class ClientResource extends Resource
                     SendClientVouchersAction::make(),
                     SendMediaMissingAction::make(),
                     SendMediaMissingRelaunchAction::make(),
+                    SendBannerPickupAction::make(),
+                    SendBannerPickupRelaunchAction::make(),
+                    FillBannerPickupAction::make(),
                 ])->iconButton(),
                 ActionGroup::make(
                     collect(ClientMailing::DEFINITIONS)->keys()->map(fn (string $key) => ClientMailingAction::for($key))->all()
@@ -438,6 +474,8 @@ class ClientResource extends Resource
                     ClientMailingBulkAction::for('relaunch_interclass_donors_email'),
                     SendMediaMissingBulkAction::make(),
                     SendMediaMissingRelaunchBulkAction::make(),
+                    SendBannerPickupBulkAction::make(),
+                    SendBannerPickupRelaunchBulkAction::make(),
                     SendVipInvitationBulkAction::make()->forRecipients(),
                     SendVouchersBulkAction::make(),
                     BulkAction::make('mark_as_relaunched')

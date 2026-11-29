@@ -64,6 +64,7 @@ class ProvisionElement extends Model implements HasMedia, Sortable
             'contact_date'  => 'date',
             'tracking_date' => 'date',
             'vip_guests'    => 'array',
+            'meta'          => 'array',
         ];
     }
 
@@ -250,5 +251,40 @@ class ProvisionElement extends Model implements HasMedia, Sortable
     public function scopeCurrentEdition(Builder $query): void
     {
         $query->where('edition_id', session()->get('edition_id') ?? setting('edition_id', config('cdn.default_edition_id')));
+    }
+
+    /**
+     * Identifiants des prestations configurées pour les banderoles dans les paramètres.
+     *
+     * @return array<int, int>
+     */
+    public static function bannerProvisionIds(): array
+    {
+        return collect(setting('reports_banners_provisions', []))
+            ->flatten()
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    public function isBannerProvision(): bool
+    {
+        return in_array((int) $this->provision_id, self::bannerProvisionIds(), true);
+    }
+
+    public function getPickupAvailabilityAttribute(): ?string
+    {
+        $value = data_get($this->meta, 'pickup_availability');
+
+        return filled($value) ? (string) $value : null;
+    }
+
+    public function hasBannerPickupInfo(): bool
+    {
+        return filled($this->contact_location)
+            || filled($this->contact_text)
+            || filled($this->pickup_availability)
+            || filled($this->contact_date);
     }
 }

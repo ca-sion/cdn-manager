@@ -15,6 +15,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
+use Filament\Forms\Components\DatePicker;
 use App\Filament\Resources\EditionResource\Pages\EditEdition;
 use App\Filament\Resources\EditionResource\Pages\ListEditions;
 use App\Filament\Resources\EditionResource\Pages\CreateEdition;
@@ -85,6 +86,22 @@ class EditionResource extends Resource
                         self::metaInput('advertisers_email', 'E-mail annonceurs / médias'),
                         self::metaInput('advertisers_signature', 'Signature (médias manquants)'),
                         self::metaInput('advertisers_paper_form_url', 'Lien du formulaire papier (PDF)')->columnSpanFull(),
+                        DatePicker::make('metadata.banners_pickup_start_date')
+                            ->label('Récupération banderoles : date de début')
+                            ->native(false)
+                            ->displayFormat('d.m.Y')
+                            ->placeholder(fn (?Edition $record): string => Edition::defaultMeta(
+                                'banners_pickup_start_date',
+                                year: is_numeric($record?->year) ? (int) $record->year : null
+                            )),
+                        DatePicker::make('metadata.banners_pickup_end_date')
+                            ->label('Récupération banderoles : date de fin')
+                            ->native(false)
+                            ->displayFormat('d.m.Y')
+                            ->placeholder(fn (?Edition $record): string => Edition::defaultMeta(
+                                'banners_pickup_end_date',
+                                year: is_numeric($record?->year) ? (int) $record->year : null
+                            )),
                     ]),
                 Section::make('Concours interclasses')
                     ->columns(2)

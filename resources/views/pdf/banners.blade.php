@@ -144,6 +144,9 @@
                             @if ($pe->contact_text)
                                 {{ $pe->contact_text }}
                             @endif
+                            @if ($pe->pickup_availability)
+                                <br><small>{{ $pe->pickup_availability }}</small>
+                            @endif
                         </td>
                         <td>{{ $pe->responsible }}</td>
                         <td>{{ str($pe->note)->limit(24) }}</td>

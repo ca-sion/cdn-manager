@@ -448,15 +448,15 @@ class RunRegistrationResource extends Resource
             $classLevel = is_object($registration->school_class_level) ? $registration->school_class_level->value : ($registration->school_class_level ?? '');
 
             $data->push([
-                'Établissement scolaire'    => $registration->school_name,
-                'Degré'                     => $classLevel,
-                'Nom du titulaire'          => $registration->school_class_holder_last_name,
-                'Prénom du titulaire'       => $registration->school_class_holder_first_name,
-                'E-mail du titulaire'       => $registration->school_class_holder_email,
+                'Établissement scolaire'           => $registration->school_name,
+                'Degré'                            => $classLevel,
+                'Nom du titulaire'                 => $registration->school_class_holder_last_name,
+                'Prénom du titulaire'              => $registration->school_class_holder_first_name,
+                'E-mail du titulaire'              => $registration->school_class_holder_email,
                 'Prénom de la personne de contact' => $registration->contact_first_name,
                 'Nom de la personne de contact'    => $registration->contact_last_name,
                 'E-mail de la personne de contact' => $registration->contact_email,
-                'Nombre de participants'    => $registration->runRegistrationElements->count(),
+                'Nombre de participants'           => $registration->runRegistrationElements->count(),
             ]);
         }
 

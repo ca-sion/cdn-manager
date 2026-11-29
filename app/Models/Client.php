@@ -3,9 +3,12 @@
 namespace App\Models;
 
 use App\Helpers\AppHelper;
+use Illuminate\Support\Arr;
 use App\Observers\ClientObserver;
 use Spatie\MediaLibrary\HasMedia;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\URL;
+use App\Enums\BannerPickupStatusEnum;
 use Illuminate\Database\Eloquent\Model;
 use App\Notifications\ClientSendInvoice;
 use Illuminate\Notifications\Notifiable;
@@ -37,6 +40,13 @@ class Client extends Model implements HasMedia
      * @var array
      */
     protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return [
+            'meta' => 'array',
+        ];
+    }
 
     /**
      * The relationships that should always be loaded.
@@ -168,6 +178,127 @@ class Client extends Model implements HasMedia
         return Attribute::make(
             get: fn () => URL::signedRoute('front.client', $this->id),
         );
+    }
+
+    /**
+     * Get the signed banner pickup form url.
+     */
+    protected function bannerPickupLink(): Attribute
+    {
+        return Attribute::make(
+            get: fn () => URL::signedRoute('front.banner-pickup', $this->id),
+        );
+    }
+
+    public function currentBannerProvisionElements(): Collection
+    {
+        $bannerIds = ProvisionElement::bannerProvisionIds();
+
+        if ($bannerIds === []) {
+            return collect();
+        }
+
+        return $this->currentProvisionElements
+            ->filter(fn (ProvisionElement $pe): bool => in_array((int) $pe->provision_id, $bannerIds, true))
+            ->values();
+    }
+
+    public function needsBannerPickupInfo(): bool
+    {
+        $elements = $this->currentBannerProvisionElements();
+
+        if ($elements->isEmpty()) {
+            return false;
+        }
+
+        return $elements->contains(fn (ProvisionElement $pe): bool => ! $pe->hasBannerPickupInfo());
+    }
+
+    public function bannerPickupMeta(?int $editionId = null): array
+    {
+        $editionId ??= AppHelper::getCurrentEditionId() ?? config('cdn.default_edition_id');
+
+        return Arr::get($this->meta ?? [], "banner_pickup.{$editionId}", []);
+    }
+
+    public function bannerPickupStatus(?int $editionId = null): ?BannerPickupStatusEnum
+    {
+        $elements = $this->currentBannerProvisionElements();
+
+        if ($elements->isEmpty()) {
+            return null;
+        }
+
+        if (! $this->needsBannerPickupInfo()) {
+            return BannerPickupStatusEnum::Completed;
+        }
+
+        $tracking = $this->bannerPickupMeta($editionId);
+
+        if (filled($tracking['relaunched_at'] ?? null)) {
+            return BannerPickupStatusEnum::Relaunched;
+        }
+
+        if (filled($tracking['requested_at'] ?? null)) {
+            return BannerPickupStatusEnum::Requested;
+        }
+
+        return BannerPickupStatusEnum::NotRequested;
+    }
+
+    public function recordBannerPickupTracking(string $key, ?int $editionId = null): void
+    {
+        $editionId ??= AppHelper::getCurrentEditionId() ?? config('cdn.default_edition_id');
+        $meta = $this->meta ?? [];
+        Arr::set($meta, "banner_pickup.{$editionId}.{$key}", now()->toIso8601String());
+        $this->meta = $meta;
+        $this->save();
+    }
+
+    /**
+     * Applique les informations de récupération à toutes les banderoles de l'édition courante
+     * sans écraser les champs internes (précision, responsable).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function applyBannerPickupInfo(array $data, bool $fromClient = true): int
+    {
+        $elements = $this->currentBannerProvisionElements();
+
+        if ($elements->isEmpty()) {
+            return 0;
+        }
+
+        foreach ($elements as $element) {
+            if (array_key_exists('contact_location', $data)) {
+                $element->contact_location = $data['contact_location'];
+            }
+            if (array_key_exists('contact_text', $data)) {
+                $element->contact_text = $data['contact_text'];
+            }
+            if (array_key_exists('contact_date', $data) && filled($data['contact_date'])) {
+                $element->contact_date = $data['contact_date'];
+            }
+            if (array_key_exists('contact_time', $data) && filled($data['contact_time'])) {
+                $element->contact_time = $data['contact_time'];
+            }
+            if (array_key_exists('pickup_availability', $data)) {
+                $meta = $element->meta ?? [];
+                $meta['pickup_availability'] = $data['pickup_availability'];
+                if (array_key_exists('pickup_days', $data)) {
+                    $meta['pickup_days'] = $data['pickup_days'];
+                }
+                if (array_key_exists('pickup_hours', $data)) {
+                    $meta['pickup_hours'] = $data['pickup_hours'];
+                }
+                $element->meta = $meta;
+            }
+            $element->save();
+        }
+
+        $this->recordBannerPickupTracking($fromClient ? 'responded_at' : 'filled_manually_at');
+
+        return $elements->count();
     }
 
     /**

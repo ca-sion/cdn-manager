@@ -73,6 +73,8 @@ class Edition extends Model
         $eventDay = Carbon::create($year, 12, 1)
             ->nthOfMonth(2, Carbon::SATURDAY)
             ->locale('fr');
+        $bannersPickupStart = Carbon::create($year, 12, 1)->firstOfMonth(Carbon::FRIDAY);
+        $bannersPickupEnd = $bannersPickupStart->copy()->addDays(6);
 
         return match ($key) {
             'event_date'                   => $eventDay->translatedFormat('j F Y'),
@@ -84,6 +86,8 @@ class Edition extends Model
             'interclass_relaunch_deadline' => "23 novembre {$year}",
             'vip_deadline'                 => "4 décembre {$year}",
             'vip_invitation_pdf_url'       => "https://coursedenoel.ch/assets/documents/{$year}-invitation-vip-simple.pdf",
+            'banners_pickup_start_date'    => $bannersPickupStart->format('Y-m-d'),
+            'banners_pickup_end_date'      => $bannersPickupEnd->format('Y-m-d'),
             default                        => self::META_DEFAULTS[$key] ?? $fallback ?? '',
         };
     }
@@ -109,5 +113,76 @@ class Edition extends Model
     public static function currentYear(): string
     {
         return (string) (static::current()?->year ?? now()->format('Y'));
+    }
+
+    /**
+     * Retourne la fenêtre de récupération des banderoles pour l'édition courante
+     * (dates Carbon, libellé français et liste des jours sélectionnables).
+     *
+     * @return array{start: Carbon, end: Carbon, label: string, days: array<string, string>}
+     */
+    public static function currentBannersPickupWindow(): array
+    {
+        $startRaw = static::currentMeta('banners_pickup_start_date');
+        $endRaw = static::currentMeta('banners_pickup_end_date');
+
+        $start = Carbon::parse($startRaw)->startOfDay()->locale('fr');
+        $end = Carbon::parse($endRaw)->startOfDay()->locale('fr');
+
+        if ($end->lt($start)) {
+            $end = $start->copy();
+        }
+
+        $days = [];
+        $cursor = $start->copy();
+        $maxDays = 31;
+        while ($cursor->lte($end) && count($days) < $maxDays) {
+            if ($cursor->isWeekday()) {
+                $days[$cursor->format('Y-m-d')] = ucfirst($cursor->translatedFormat('l j F'));
+            }
+            $cursor->addDay();
+        }
+
+        $label = 'entre le '.$start->translatedFormat('l j F').' et le '.$end->translatedFormat('l j F');
+
+        return [
+            'start' => $start,
+            'end'   => $end,
+            'label' => $label,
+            'days'  => $days,
+        ];
+    }
+
+    /**
+     * Formate une liste de dates (Y-m-d) en notation ultra-courte pour le rapport PDF
+     * (ex. "Ve 04.12, Lu 07.12, Me 09.12").
+     *
+     * @param  array<int, string>  $dates
+     */
+    public static function formatShortPickupDays(array $dates): string
+    {
+        $dayPrefixes = [
+            1 => 'Lu',
+            2 => 'Ma',
+            3 => 'Me',
+            4 => 'Je',
+            5 => 'Ve',
+            6 => 'Sa',
+            7 => 'Di',
+        ];
+
+        return collect($dates)
+            ->filter()
+            ->map(function (string $date) use ($dayPrefixes): string {
+                try {
+                    $carbon = Carbon::parse($date);
+                    $prefix = $dayPrefixes[$carbon->dayOfWeekIso] ?? '';
+
+                    return trim($prefix.' '.$carbon->format('d.m'));
+                } catch (\Throwable) {
+                    return $date;
+                }
+            })
+            ->implode(', ');
     }
 }

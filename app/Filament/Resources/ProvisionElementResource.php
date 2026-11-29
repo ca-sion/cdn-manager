@@ -20,6 +20,7 @@ use Filament\Resources\Resource;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\DeleteAction;
 use Illuminate\Support\HtmlString;
+use App\Enums\BannerPickupStatusEnum;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\ReplicateAction;
 use Filament\Forms\Components\Select;
@@ -27,6 +28,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Schemas\Components\Group;
 use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Textarea;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Eloquent\Model;
 use Filament\Forms\Components\TagsInput;
@@ -51,16 +53,21 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use App\Filament\Actions\ExportMediaBulkAction;
 use App\Filament\Actions\Support\ClientMailing;
+use App\Filament\Actions\FillBannerPickupAction;
+use App\Filament\Actions\SendBannerPickupAction;
 use App\Filament\Actions\SendMediaMissingAction;
 use Filament\Tables\Enums\RecordActionsPosition;
 use App\Filament\Actions\ClientMailingBulkAction;
 use Filament\Forms\Components\MorphToSelect\Type;
+use App\Filament\Actions\SendBannerPickupBulkAction;
 use App\Filament\Actions\SendMediaMissingBulkAction;
 use App\Filament\Actions\SendVipInvitationBulkAction;
+use App\Filament\Actions\SendBannerPickupRelaunchAction;
 use App\Filament\Actions\SendMediaMissingRelaunchAction;
 use App\Filament\Actions\BulkEditProvisionElementsAction;
 use Filament\Tables\Columns\SpatieMediaLibraryImageColumn;
 use Filament\Forms\Components\SpatieMediaLibraryFileUpload;
+use App\Filament\Actions\SendBannerPickupRelaunchBulkAction;
 use App\Filament\Actions\SendMediaMissingRelaunchBulkAction;
 use App\Filament\Resources\ProvisionElementResource\Pages\EditProvisionElement;
 use App\Filament\Resources\ProvisionElementResource\Pages\ListProvisionElements;
@@ -159,6 +166,11 @@ class ProvisionElementResource extends Resource
                             ->seconds(false)
                             // Heure saisie telle quelle : pas de conversion de fuseau (sinon 14:30 s'afficherait 15:30)
                             ->timezone(config('app.timezone'))
+                            ->visible(fn (Get $get) => $get('provision_id') ? Provision::find($get('provision_id'))->has_contact : false),
+                        Textarea::make('meta.pickup_availability')
+                            ->label('Disponibilités client (banderoles)')
+                            ->rows(2)
+                            ->columnSpanFull()
                             ->visible(fn (Get $get) => $get('provision_id') ? Provision::find($get('provision_id'))->has_contact : false),
                         Select::make('media_status')
                             ->label('Statut du média')
@@ -451,6 +463,15 @@ class ProvisionElementResource extends Resource
                     ->timezone(config('app.timezone'))
                     ->sortable()
                     ->toggleable(),
+                TextColumn::make('pickup_availability')
+                    ->label('Disponibilités')
+                    ->wrap()
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('banner_pickup_status')
+                    ->label('Récupération banderoles')
+                    ->state(fn (ProvisionElement $record): ?BannerPickupStatusEnum => $record->isBannerProvision() && $record->recipient instanceof Client ? $record->recipient->bannerPickupStatus() : null)
+                    ->badge()
+                    ->toggleable(isToggledHiddenByDefault: true),
                 SpatieMediaLibraryImageColumn::make('medias')
                     ->label('Média')
                     ->collection('provision_elements')
@@ -585,6 +606,30 @@ class ProvisionElementResource extends Resource
                     ->searchable()
                     ->preload()
                     ->relationship('edition', 'year'),
+                SelectFilter::make('banner_pickup_status')
+                    ->label('Récupération banderoles')
+                    ->options(BannerPickupStatusEnum::class)
+                    ->query(function (Builder $query, array $data): Builder {
+                        $statusValue = $data['value'] ?? null;
+                        $bannerIds = ProvisionElement::bannerProvisionIds();
+
+                        if (blank($statusValue) || $bannerIds === []) {
+                            return $query;
+                        }
+
+                        $query->whereIn('provision_id', $bannerIds);
+
+                        $matchingClientIds = Client::query()
+                            ->whereHas('currentProvisionElements', fn (Builder $q) => $q->whereIn('provision_id', $bannerIds))
+                            ->with('currentProvisionElements')
+                            ->get()
+                            ->filter(fn (Client $client): bool => $client->bannerPickupStatus()?->value === $statusValue)
+                            ->pluck('id')
+                            ->all();
+
+                        return $query->where('recipient_type', Client::class)
+                            ->whereIn('recipient_id', $matchingClientIds);
+                    }),
             ])
             ->recordActions([
                 ActionGroup::make([
@@ -599,6 +644,9 @@ class ProvisionElementResource extends Resource
                     ClientPdfAction::make()->clientUsing(fn (Model $record) => $record->recipient),
                     SendMediaMissingAction::make()->clientUsing(fn (Model $record) => $record->recipient),
                     SendMediaMissingRelaunchAction::make()->clientUsing(fn (Model $record) => $record->recipient),
+                    SendBannerPickupAction::make()->clientUsing(fn (Model $record) => $record->recipient),
+                    SendBannerPickupRelaunchAction::make()->clientUsing(fn (Model $record) => $record->recipient),
+                    FillBannerPickupAction::make()->clientUsing(fn (Model $record) => $record->recipient),
                 ]),
                 ActionGroup::make(
                     collect(ClientMailing::DEFINITIONS)->keys()
@@ -620,6 +668,8 @@ class ProvisionElementResource extends Resource
                     ExportMediaBulkAction::make(),
                     SendMediaMissingBulkAction::make()->clientUsing(fn (Model $record) => $record->recipient),
                     SendMediaMissingRelaunchBulkAction::make()->clientUsing(fn (Model $record) => $record->recipient),
+                    SendBannerPickupBulkAction::make()->clientUsing(fn (Model $record) => $record->recipient),
+                    SendBannerPickupRelaunchBulkAction::make()->clientUsing(fn (Model $record) => $record->recipient),
                     ...collect(ClientMailing::DEFINITIONS)->keys()
                         ->map(fn (string $key) => ClientMailingBulkAction::for($key)->clientUsing(fn (Model $record) => $record->recipient))
                         ->all(),

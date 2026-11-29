@@ -6,10 +6,10 @@ use App\Models\Run;
 use App\Models\Client;
 use App\Models\School;
 use Livewire\Component;
+use Illuminate\Support\Str;
 use Filament\Schemas\Schema;
 use Livewire\WithFileUploads;
 use App\Helpers\CountryHelper;
-use Illuminate\Support\Carbon;
 use App\Enums\SchoolClassLevel;
 use App\Models\RunRegistration;
 use Illuminate\Contracts\View\View;
@@ -1003,7 +1003,7 @@ class FrontRunRegistration extends Component implements HasActions, HasForms
         $canon = function ($v): string {
             $v = $this->importCellToString($v);
             $v = preg_replace('/\(.*?\)/u', ' ', $v);
-            $v = mb_strtolower(\Illuminate\Support\Str::ascii($v));
+            $v = mb_strtolower(Str::ascii($v));
 
             return trim(preg_replace('/[^a-z0-9]+/', ' ', $v));
         };
@@ -1105,7 +1105,7 @@ class FrontRunRegistration extends Component implements HasActions, HasForms
     /** Rapproche une valeur importée (nom, code ou code Datasport) d'une course autorisée ; null si absente ou ambiguë. */
     protected function matchImportedRun(string $value, array $allowedRunIds): ?string
     {
-        $canon = fn (string $v) => trim(preg_replace('/[^a-z0-9+\-.]+/', ' ', mb_strtolower(\Illuminate\Support\Str::ascii($v))));
+        $canon = fn (string $v) => trim(preg_replace('/[^a-z0-9+\-.]+/', ' ', mb_strtolower(Str::ascii($v))));
         $needle = $canon($value);
         if ($needle === '' || empty($allowedRunIds)) {
             return null;
@@ -1174,12 +1174,12 @@ class FrontRunRegistration extends Component implements HasActions, HasForms
 
         $fr = ['suisse' => 'SUI', 'switzerland' => 'SUI', 'schweiz' => 'SUI', 'france' => 'FRA', 'italie' => 'ITA', 'italy' => 'ITA',
             'allemagne' => 'GER', 'germany' => 'GER', 'espagne' => 'ESP', 'spain' => 'ESP', 'portugal' => 'POR'];
-        $key = mb_strtolower(\Illuminate\Support\Str::ascii($v));
+        $key = mb_strtolower(Str::ascii($v));
         if (isset($fr[$key])) {
             return $fr[$key];
         }
         foreach ($options as $code => $label) {
-            if (mb_strtolower(\Illuminate\Support\Str::ascii(trim(preg_replace('/\(.*?\)/', '', $label)))) === $key) {
+            if (mb_strtolower(Str::ascii(trim(preg_replace('/\(.*?\)/', '', $label)))) === $key) {
                 return $code;
             }
         }
@@ -1207,7 +1207,7 @@ class FrontRunRegistration extends Component implements HasActions, HasForms
 
     protected function importGender(string $v): string
     {
-        $v = mb_strtolower(\Illuminate\Support\Str::ascii(trim($v)));
+        $v = mb_strtolower(Str::ascii(trim($v)));
 
         return in_array($v, ['f', 'fille', 'femme', 'feminin', 'female', 'w', 'weiblich', 'madchen', 'dame', 'dames', 'girl', 'woman'], true) ? 'F' : 'M';
     }
