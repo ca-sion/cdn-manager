@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Filament;
 
+use App\Models\Run;
 use Tests\TestCase;
 use App\Models\User;
 use Livewire\Livewire;
@@ -136,5 +137,86 @@ class EliteRunnerImporterTest extends TestCase
         $body = EliteRunnerImporter::getCompletedNotificationBody($import);
 
         $this->assertSame('5 coureur(s) élite importé(s) ou mis à jour.', $body);
+    }
+
+    public function test_columns_have_french_labels(): void
+    {
+        $columns = collect(EliteRunnerImporter::getColumns())->keyBy(fn ($col) => $col->getName());
+
+        $this->assertSame('Prénom', $columns->get('first_name')->getLabel());
+        $this->assertSame('Nom', $columns->get('last_name')->getLabel());
+        $this->assertSame('Dossard offert', $columns->get('has_free_registration_fee')->getLabel());
+        $this->assertSame('Course (nom ou ID)', $columns->get('run_id')->getLabel());
+    }
+
+    public function test_country_normalization_handles_codes_and_names(): void
+    {
+        $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('SUI'));
+        $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('CH'));
+        $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('Suisse'));
+        $this->assertSame('FRA', EliteRunnerImporter::normalizeCountryCode('fr'));
+        $this->assertSame('BEL', EliteRunnerImporter::normalizeCountryCode('Belgique'));
+        $this->assertSame('KEN', EliteRunnerImporter::normalizeCountryCode('Kenya'));
+        $this->assertNull(EliteRunnerImporter::normalizeCountryCode('  '));
+    }
+
+    public function test_boolean_casting_handles_french_and_standard_values(): void
+    {
+        $this->assertTrue(EliteRunnerImporter::castBoolean('oui'));
+        $this->assertTrue(EliteRunnerImporter::castBoolean('OUI'));
+        $this->assertTrue(EliteRunnerImporter::castBoolean('o'));
+        $this->assertTrue(EliteRunnerImporter::castBoolean('1'));
+        $this->assertTrue(EliteRunnerImporter::castBoolean('yes'));
+        $this->assertTrue(EliteRunnerImporter::castBoolean('x'));
+
+        $this->assertFalse(EliteRunnerImporter::castBoolean('non'));
+        $this->assertFalse(EliteRunnerImporter::castBoolean('0'));
+        $this->assertFalse(EliteRunnerImporter::castBoolean(''));
+        $this->assertFalse(EliteRunnerImporter::castBoolean(null));
+    }
+
+    public function test_resolve_run_id_and_gender_fallback_on_before_save(): void
+    {
+        $runMen = Run::create([
+            'name'                => 'Élite Hommes',
+            'gender'              => 'M',
+            'available_for_types' => [RunRegistrationType::Elite->value],
+        ]);
+
+        $runWomen = Run::create([
+            'name'                => 'Élite Femmes',
+            'gender'              => 'F',
+            'available_for_types' => [RunRegistrationType::Elite->value],
+        ]);
+
+        $this->assertSame($runMen->id, EliteRunnerImporter::resolveRunId((string) $runMen->id));
+        $this->assertSame($runWomen->id, EliteRunnerImporter::resolveRunId('élite femmes'));
+        $this->assertNull(EliteRunnerImporter::resolveRunId(''));
+
+        $registration = RunRegistration::create([
+            'run_registration_type' => RunRegistrationType::Elite,
+        ]);
+
+        $element = new RunRegistrationElement([
+            'run_registration_id' => $registration->id,
+            'first_name'          => 'Fabienne',
+            'last_name'           => 'Schlumpf',
+            'gender'              => 'F',
+        ]);
+
+        $importer = new EliteRunnerImporter(
+            import: new Import,
+            columnMap: [],
+            options: [],
+        );
+
+        $recordProp = new \ReflectionProperty($importer, 'record');
+        $recordProp->setValue($importer, $element);
+
+        $beforeSave = new \ReflectionMethod($importer, 'beforeSave');
+        $beforeSave->invoke($importer);
+
+        $this->assertSame($runWomen->id, $element->run_id);
+        $this->assertSame('Élite Femmes', $element->run_name);
     }
 }
