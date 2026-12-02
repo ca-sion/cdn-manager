@@ -154,6 +154,7 @@ class EliteRunnerImporterTest extends TestCase
         $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('SUI'));
         $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('CH'));
         $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('Suisse'));
+        $this->assertSame('SUI', EliteRunnerImporter::normalizeCountryCode('Svizzera'));
         $this->assertSame('FRA', EliteRunnerImporter::normalizeCountryCode('fr'));
         $this->assertSame('BEL', EliteRunnerImporter::normalizeCountryCode('Belgique'));
         $this->assertSame('KEN', EliteRunnerImporter::normalizeCountryCode('Kenya'));
@@ -218,5 +219,15 @@ class EliteRunnerImporterTest extends TestCase
 
         $this->assertSame($runWomen->id, $element->run_id);
         $this->assertSame('Élite Femmes', $element->run_name);
+    }
+
+    public function test_email_normalization_keeps_first_address_when_multiple_present(): void
+    {
+        $this->assertSame(
+            'zoe.abramowski@me.com',
+            EliteRunnerImporter::normalizeEmail('zoe.abramowski@me.com; zoe.abramowski@icloud.com')
+        );
+        $this->assertSame('single@example.com', EliteRunnerImporter::normalizeEmail('  single@example.com  '));
+        $this->assertNull(EliteRunnerImporter::normalizeEmail('  '));
     }
 }

@@ -43,6 +43,7 @@ class EliteRunnerImporter extends Importer
             self::countryColumn('nationality', 'Nationalité'),
             ImportColumn::make('email')
                 ->label('Email')
+                ->castStateUsing(fn (?string $state): ?string => self::normalizeEmail($state))
                 ->rules(['nullable', 'email', 'max:255']),
             ImportColumn::make('team')
                 ->label('Équipe / Club')
@@ -227,6 +228,7 @@ class EliteRunnerImporter extends Importer
             'SUISSE'      => 'SUI',
             'SWITZERLAND' => 'SUI',
             'SCHWEIZ'     => 'SUI',
+            'SVIZZERA'    => 'SUI',
             'FR'          => 'FRA',
             'DE'          => 'GER',
             'ALLEMAGNE'   => 'GER',
@@ -269,6 +271,19 @@ class EliteRunnerImporter extends Importer
         }
 
         return $trimmed;
+    }
+
+    public static function normalizeEmail(?string $state): ?string
+    {
+        if ($state === null || trim($state) === '') {
+            return null;
+        }
+
+        // Certains exports contiennent plusieurs emails séparés par ";" ou "," : on garde le premier
+        $parts = preg_split('/[;,]+/', $state);
+        $first = trim((string) ($parts[0] ?? ''));
+
+        return $first !== '' ? $first : null;
     }
 
     public static function resolveRunId(mixed $state): ?int
