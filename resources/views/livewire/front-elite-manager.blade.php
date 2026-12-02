@@ -266,19 +266,17 @@
                                             PDF
                                         </a>
 
-                                        <button 
-                                            wire:click="sendEditLink({{ $runner->id }})" 
-                                            wire:confirm="Envoyer l'invitation à compléter la fiche par e-mail à {{ $runner->email ?? $runner->runRegistration?->contact_email }} ?" 
-                                            title="1. Envoyer l'invitation (fiche)" 
+                                        <button
+                                            wire:click="openMailPreview({{ $runner->id }}, 'form_link')"
+                                            title="1. Aperçu et envoi de l'invitation (fiche)"
                                             class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 rounded text-2xs font-medium border border-slate-200 dark:border-slate-600 transition"
                                         >
                                             1. Fiche
                                         </button>
 
-                                        <button 
-                                            wire:click="sendFinalizedContract({{ $runner->id }})" 
-                                            wire:confirm="Envoyer le contrat finalisé par e-mail à {{ $runner->email ?? $runner->runRegistration?->contact_email }} ?" 
-                                            title="2. Envoyer le contrat finalisé" 
+                                        <button
+                                            wire:click="openMailPreview({{ $runner->id }}, 'finalized_contract')"
+                                            title="2. Aperçu et envoi du contrat finalisé"
                                             class="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 rounded text-2xs font-medium border border-slate-200 dark:border-slate-600 transition"
                                         >
                                             2.Final
@@ -520,6 +518,92 @@
                         </x-filament::button>
                     </div>
                 </form>
+            </div>
+        </div>
+    @endif
+
+    <!-- Modal d'Aperçu & Envoi d'e-mail Élite -->
+    @if($showMailPreviewModal)
+        <div class="fixed inset-0 z-50 overflow-y-auto bg-gray-900/60 backdrop-blur-xs flex items-center justify-center p-3">
+            <div class="bg-white dark:bg-gray-800 rounded-xl max-w-3xl w-full p-5 shadow-xl space-y-3.5 border border-gray-200 dark:border-gray-700 max-h-[92vh] flex flex-col">
+                <div class="flex items-center justify-between border-b pb-3 dark:border-gray-700">
+                    <h3 class="text-base font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                        {{ $previewType === 'finalized_contract' ? '✉️ Aperçu : 2. Contrat finalisé' : '✉️ Aperçu : 1. Invitation fiche coureur' }}
+                    </h3>
+                    <button wire:click="$set('showMailPreviewModal', false)" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 font-bold text-sm p-1">
+                        ✖
+                    </button>
+                </div>
+
+                <div class="space-y-2 text-xs bg-gray-50 dark:bg-gray-900/40 border border-gray-200 dark:border-gray-700 rounded-lg p-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-semibold text-gray-600 dark:text-gray-400 w-24 shrink-0">Destinataire :</span>
+                        @if($previewRecipient !== '')
+                            <span class="font-medium text-gray-900 dark:text-white">{{ $previewRecipient }}</span>
+                        @else
+                            <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300 font-medium">
+                                Aucune adresse e-mail renseignée
+                            </span>
+                        @endif
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-semibold text-gray-600 dark:text-gray-400 w-24 shrink-0">Objet :</span>
+                        <span class="font-medium text-gray-900 dark:text-white">{{ $previewSubject }}</span>
+                    </div>
+
+                    @if($previewSignedUrl !== '')
+                        <div class="flex items-center gap-2 pt-1" x-data="{ copied: false }">
+                            <span class="font-semibold text-gray-600 dark:text-gray-400 w-24 shrink-0">Lien fiche :</span>
+                            <input
+                                type="text"
+                                readonly
+                                value="{{ $previewSignedUrl }}"
+                                onclick="this.select()"
+                                class="flex-1 px-2 py-1 text-2xs bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded text-gray-700 dark:text-gray-300 font-mono"
+                            >
+                            <button
+                                type="button"
+                                @click="navigator.clipboard.writeText(@js($previewSignedUrl)); copied = true; setTimeout(() => copied = false, 2000)"
+                                class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 rounded text-2xs font-medium border border-gray-200 dark:border-gray-600 transition shrink-0"
+                            >
+                                <span x-show="!copied">Copier</span>
+                                <span x-show="copied" x-cloak class="text-emerald-600 dark:text-emerald-400">Copié ✓</span>
+                            </button>
+                            <a
+                                href="{{ $previewSignedUrl }}"
+                                target="_blank"
+                                class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 dark:text-slate-200 rounded text-2xs font-medium border border-gray-200 dark:border-gray-600 transition shrink-0"
+                            >
+                                Ouvrir
+                            </a>
+                        </div>
+                    @endif
+                </div>
+
+                <div class="flex-1 min-h-0">
+                    <iframe
+                        srcdoc="{{ $previewHtml }}"
+                        class="w-full h-[380px] border border-gray-200 dark:border-gray-700 rounded-lg bg-white"
+                        title="Aperçu de l'e-mail"
+                    ></iframe>
+                </div>
+
+                <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-gray-200 dark:border-gray-700">
+                    <button type="button" wire:click="$set('showMailPreviewModal', false)" class="px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300 font-semibold text-xs rounded-lg transition">
+                        Fermer
+                    </button>
+                    <x-filament::button
+                        type="button"
+                        wire:click="confirmSendPreviewMail"
+                        :disabled="$previewRecipient === ''"
+                        color="primary"
+                        size="sm"
+                        icon="heroicon-m-paper-airplane"
+                    >
+                        Envoyer l'e-mail
+                    </x-filament::button>
+                </div>
             </div>
         </div>
     @endif

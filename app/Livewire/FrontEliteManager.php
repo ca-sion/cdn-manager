@@ -30,6 +30,20 @@ class FrontEliteManager extends Component
 
     public ?int $editingId = null;
 
+    public bool $showMailPreviewModal = false;
+
+    public ?int $previewElementId = null;
+
+    public string $previewType = 'form_link';
+
+    public string $previewRecipient = '';
+
+    public string $previewSubject = '';
+
+    public string $previewHtml = '';
+
+    public string $previewSignedUrl = '';
+
     // Form fields
     public array $formData = [];
 
@@ -257,6 +271,51 @@ class FrontEliteManager extends Component
         }
 
         $this->showEditModal = false;
+    }
+
+    public function openMailPreview(int $elementId, string $type = 'form_link'): void
+    {
+        $element = RunRegistrationElement::with('runRegistration')->findOrFail($elementId);
+        $registration = $element->runRegistration;
+
+        if (! $registration) {
+            session()->flash('error', 'Aucune inscription associée à ce coureur.');
+
+            return;
+        }
+
+        $targetEmail = $element->email ?: $registration->contact_email;
+
+        $notification = $type === 'finalized_contract'
+            ? new EliteRunnerContractFinalized($element)
+            : new EliteRunnerFormLink($element);
+
+        $mail = $notification->toMail($registration);
+
+        $this->previewElementId = $elementId;
+        $this->previewType = $type;
+        $this->previewRecipient = (string) ($targetEmail ?? '');
+        $this->previewSubject = (string) ($mail->subject ?? '');
+        $this->previewHtml = (string) $mail->render();
+        $this->previewSignedUrl = $type === 'finalized_contract'
+            ? $notification->editSignedUrl
+            : $notification->signedUrl;
+        $this->showMailPreviewModal = true;
+    }
+
+    public function confirmSendPreviewMail(): void
+    {
+        if (! $this->previewElementId) {
+            return;
+        }
+
+        if ($this->previewType === 'finalized_contract') {
+            $this->sendFinalizedContract($this->previewElementId);
+        } else {
+            $this->sendEditLink($this->previewElementId);
+        }
+
+        $this->showMailPreviewModal = false;
     }
 
     public function sendEditLink(int $elementId): void
