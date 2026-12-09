@@ -287,4 +287,40 @@ class ProvisionElement extends Model implements HasMedia, Sortable
             || filled($this->pickup_availability)
             || filled($this->contact_date);
     }
+
+    /**
+     * Resolve the recipient contact label (name and phone) for compact display in reports.
+     */
+    public function recipientPhoneContactLabel(): ?string
+    {
+        if ($this->contact instanceof Contact) {
+            $label = $this->formatContactLabel($this->contact->name, $this->contact->phone);
+
+            if ($label !== null) {
+                return $label;
+            }
+        }
+
+        if ($this->recipient instanceof Client) {
+            $info = $this->recipient->primaryPhoneContactInfo();
+
+            return $info !== null ? $this->formatContactLabel($info['name'], $info['phone']) : null;
+        }
+
+        if ($this->recipient instanceof Contact) {
+            return $this->formatContactLabel($this->recipient->name, $this->recipient->phone);
+        }
+
+        return null;
+    }
+
+    private function formatContactLabel(?string $name, ?string $phone): ?string
+    {
+        $cleanName = filled(trim((string) $name)) ? trim((string) $name) : null;
+        $cleanPhone = filled(trim((string) $phone)) ? trim((string) $phone) : null;
+
+        $parts = array_values(array_filter([$cleanName, $cleanPhone], fn (?string $value): bool => $value !== null));
+
+        return $parts !== [] ? implode(' · ', $parts) : null;
+    }
 }

@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use App\Models\Client;
 use Livewire\Livewire;
+use App\Models\Contact;
 use App\Models\Edition;
 use App\Models\Provision;
+use App\Enums\ContactRoleEnum;
 use App\Models\ProvisionElement;
 use App\Livewire\FrontBannerPickup;
 use Illuminate\Support\Facades\URL;
@@ -241,4 +243,66 @@ it('assesses clients properly in bulk send and relaunch selection modals', funct
     $bulkRelaunch = SendBannerPickupRelaunchBulkAction::make();
     expect($bulkRelaunch->assessClient($clientRequested)['checked'])->toBeTrue()
         ->and($bulkRelaunch->assessClient($clientReady)['checked'])->toBeTrue();
+});
+
+it('resolves contact name and phone by role priority and falls back to client general phone in banners pdf', function () {
+    $client = Client::factory()->create([
+        'name'  => 'Entreprise Test SA',
+        'phone' => '027 111 22 33',
+    ]);
+
+    $adminContact = Contact::factory()->create([
+        'first_name' => 'Alice',
+        'last_name'  => 'Admin',
+        'phone'      => '079 111 11 11',
+    ]);
+    $execContact = Contact::factory()->create([
+        'first_name' => 'Marc',
+        'last_name'  => 'Directeur',
+        'phone'      => '079 222 22 22',
+    ]);
+    $commercialContact = Contact::factory()->create([
+        'first_name' => 'Luc',
+        'last_name'  => 'Vente',
+        'phone'      => '079 333 33 33',
+    ]);
+
+    $client->contacts()->attach($adminContact->id, ['type' => ContactRoleEnum::Administration->value, 'order_column' => 1]);
+    $client->contacts()->attach($execContact->id, ['type' => ContactRoleEnum::Executive->value, 'order_column' => 2]);
+    $client->contacts()->attach($commercialContact->id, ['type' => ContactRoleEnum::Commercial->value, 'order_column' => 3]);
+
+    $pe = ProvisionElement::factory()->create([
+        'edition_id'     => $this->edition->id,
+        'provision_id'   => $this->bannerProvision->id,
+        'recipient_type' => Client::class,
+        'recipient_id'   => $client->id,
+    ]);
+
+    expect($pe->fresh()->recipientPhoneContactLabel())->toBe('Luc Vente · 079 333 33 33');
+
+    // Without phone on commercial contact, falls back to executive with phone
+    $commercialContact->update(['phone' => null]);
+    expect($pe->fresh()->recipientPhoneContactLabel())->toBe('Marc Directeur · 079 222 22 22');
+
+    // Without executive contact, falls back to administration with phone
+    $client->contacts()->detach($execContact->id);
+    expect($pe->fresh()->recipientPhoneContactLabel())->toBe('Alice Admin · 079 111 11 11');
+
+    // Without phone on any role contact, keeps contact name + falls back to client general phone
+    $adminContact->update(['phone' => null]);
+    expect($pe->fresh()->recipientPhoneContactLabel())->toBe('Luc Vente · 027 111 22 33');
+
+    // Without any contacts, falls back to client general phone only
+    $client->contacts()->detach();
+    expect($pe->fresh()->recipientPhoneContactLabel())->toBe('027 111 22 33');
+
+    $html = view('pdf.banners', [
+        'provisions' => collect([$pe->fresh()->load(['recipient', 'recipient.category', 'provision'])]),
+        'edition'    => $this->edition,
+    ])->render();
+
+    expect($html)
+        ->toContain('Entreprise Test SA')
+        ->toContain('contact-micro')
+        ->toContain('027 111 22 33');
 });

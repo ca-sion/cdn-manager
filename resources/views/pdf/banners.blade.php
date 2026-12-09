@@ -86,6 +86,13 @@
         .table tr:last-child {
             border-bottom: none;
         }
+
+        .contact-micro {
+            font-size: 6px;
+            line-height: 1.1;
+            color: #555555;
+            margin-top: 1px;
+        }
     </style>
 </head>
 
@@ -119,7 +126,12 @@
                     <tr style="vertical-align: start;">
                         <td>{{ $pe->status?->getLabel() }}</td>
                         <td>{{ str($pe->recipient?->category?->name)->limit(4, '.') }}</td>
-                        <td>{{ str($pe->recipient->name)->limit(24) }}</td>
+                        <td>
+                            {{ str($pe->recipient?->name)->limit(24) }}
+                            @if ($contactPhoneLabel = $pe->recipientPhoneContactLabel())
+                                <div class="contact-micro">{{ $contactPhoneLabel }}</div>
+                            @endif
+                        </td>
                         <td><small>{{ $pe->recipient?->address }}</small></td>
                         <td><small>{{ $pe->recipient?->locality }}</small></td>
                         <td>{{ str($pe->provision->description)->replace('Banderole ', '')->ucfirst()->limit(24, '.') }}</td>

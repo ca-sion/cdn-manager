@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Helpers\AppHelper;
 use Illuminate\Support\Arr;
+use App\Enums\ContactRoleEnum;
 use App\Observers\ClientObserver;
 use Spatie\MediaLibrary\HasMedia;
 use Illuminate\Support\Collection;
@@ -99,6 +100,62 @@ class Client extends Model implements HasMedia
         return Attribute::make(
             get: fn () => $this->contacts()?->orderBy('order_column')->firstWhere('type', '=', 'executive')?->email ?? $this->contactEmail ?? $this->email,
         );
+    }
+
+    /**
+     * Resolve the primary contact display info (name and phone) for reports.
+     *
+     * @return array{name: ?string, phone: ?string}|null
+     */
+    public function primaryPhoneContactInfo(): ?array
+    {
+        $roles = [
+            ContactRoleEnum::Commercial->value,
+            ContactRoleEnum::Executive->value,
+            ContactRoleEnum::Administration->value,
+        ];
+
+        $contacts = $this->contacts->sortBy(fn (Contact $contact) => $contact->pivot?->order_column ?? PHP_INT_MAX);
+
+        $selectedContact = null;
+
+        foreach ($roles as $role) {
+            $selectedContact = $contacts->first(
+                fn (Contact $contact): bool => $contact->pivot?->type === $role && filled($contact->phone)
+            );
+
+            if ($selectedContact !== null) {
+                break;
+            }
+        }
+
+        if ($selectedContact === null) {
+            foreach ($roles as $role) {
+                $selectedContact = $contacts->first(
+                    fn (Contact $contact): bool => $contact->pivot?->type === $role
+                );
+
+                if ($selectedContact !== null) {
+                    break;
+                }
+            }
+        }
+
+        $name = $selectedContact ? trim((string) $selectedContact->name) : null;
+        $name = filled($name) ? $name : null;
+
+        $phone = filled($selectedContact?->phone)
+            ? trim((string) $selectedContact->phone)
+            : (filled($this->phone) ? trim((string) $this->phone) : null);
+
+        if ($name === null && $phone === null) {
+            return null;
+        }
+
+        return [
+            'name'  => $name,
+            'phone' => $phone,
+        ];
     }
 
     /**

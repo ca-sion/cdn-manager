@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\View;
 use Rap2hpoutre\FastExcel\FastExcel;
 use App\Models\RunRegistrationElement;
 use App\Services\ProvisionComparisonService;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 class ReportsController extends Controller
 {
@@ -615,7 +616,16 @@ class ReportsController extends Controller
 
         abort_if(empty($bannerProvisionIds), '401');
 
-        $provisions = ProvisionElement::with(['recipient', 'recipient.category', 'provision'])
+        $provisions = ProvisionElement::with([
+            'provision',
+            'contact',
+            'recipient' => function (MorphTo $morphTo): void {
+                $morphTo->morphWith([
+                    Client::class  => ['category', 'contacts'],
+                    Contact::class => ['category'],
+                ]);
+            },
+        ])
             ->where('edition_id', $edition->id)
             ->whereIn('provision_id', $bannerProvisionIds)
             ->get();
