@@ -241,6 +241,13 @@ class ClientResource extends Resource
                     ->collection('logos'),
                 TextColumn::make('email')
                     ->label('E-mail')
+                    ->copyable()
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->sortable()
+                    ->searchable(),
+                TextColumn::make('invoicing_email')
+                    ->label('E-mail facturation')
+                    ->copyable()
                     ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable()
                     ->searchable(),
@@ -302,20 +309,17 @@ class ClientResource extends Resource
                     ->label('Env. le')
                     ->date()
                     ->dateTimeTooltip('d.m.Y H:i:s')
-                    ->toggleable()
-                    ->sortable(),
+                    ->toggleable(),
                 TextColumn::make('currentEngagement.viewed_at')
                     ->label('Vu le')
                     ->date()
                     ->dateTimeTooltip('d.m.Y H:i:s')
-                    ->toggleable()
-                    ->sortable(),
+                    ->toggleable(),
                 TextColumn::make('currentEngagement.relaunched_at')
                     ->label('Rel. le')
                     ->date()
                     ->dateTimeTooltip('d.m.Y H:i:s')
-                    ->toggleable()
-                    ->sortable(),
+                    ->toggleable(),
                 TextColumn::make('to_invoice_summary')
                     ->label('À facturer')
                     ->state(function (Client $record): ?string {
@@ -344,7 +348,10 @@ class ClientResource extends Resource
                     ->label('Prestations à facturer')
                     ->query(function (Builder $query): Builder {
                         $candidateIds = Client::query()
-                            ->whereHas('currentProvisionElements', fn (Builder $q) => $q->whereHas('provision', fn (Builder $p) => $p->whereNotNull('product_id')))
+                            ->whereHas('currentProvisionElements', function (Builder $q) {
+                                $q->where('has_product', true)
+                                    ->orWhere(fn (Builder $q2) => $q2->whereNull('has_product')->whereHas('provision', fn (Builder $p) => $p->whereNotNull('product_id')));
+                            })
                             ->pluck('id')
                             ->all();
 
@@ -397,32 +404,36 @@ class ClientResource extends Resource
                     ->label('Prestations')
                     ->multiple()
                     ->searchable()
-                    ->options(Provision::all()->pluck('name', 'id'))
+                    ->options(fn () => Provision::orderBy('name')->pluck('name', 'id')->all())
                     ->query(function (Builder $query, array $data): Builder {
-                        $values = $data['values'];
+                        $values = $data['values'] ?? [];
                         if (empty($values)) {
                             return $query;
                         }
 
-                        return $query->whereRelation('provisionElements', function (Builder $query) use ($values) {
+                        $editionId = AppHelper::getCurrentEditionId() ?? config('cdn.default_edition_id');
+
+                        return $query->whereRelation('provisionElements', function (Builder $query) use ($values, $editionId) {
                             $query->whereIn('provision_id', $values)
-                                ->where('edition_id', session('edition_id'));
+                                ->where('edition_id', $editionId);
                         });
                     }),
                 SelectFilter::make('provision_not_in')
                     ->label('N\'a pas les prestations')
                     ->multiple()
                     ->searchable()
-                    ->options(Provision::all()->pluck('name', 'id'))
+                    ->options(fn () => Provision::orderBy('name')->pluck('name', 'id')->all())
                     ->query(function (Builder $query, array $data): Builder {
-                        $values = $data['values'];
+                        $values = $data['values'] ?? [];
                         if (empty($values)) {
                             return $query;
                         }
 
-                        return $query->whereDoesntHave('provisionElements', function (Builder $query) use ($values) {
+                        $editionId = AppHelper::getCurrentEditionId() ?? config('cdn.default_edition_id');
+
+                        return $query->whereDoesntHave('provisionElements', function (Builder $query) use ($values, $editionId) {
                             $query->whereIn('provision_id', $values)
-                                ->where('edition_id', session('edition_id'));
+                                ->where('edition_id', $editionId);
                         });
                     }),
                 SelectFilter::make('banner_pickup_status')
@@ -884,6 +895,12 @@ class ClientResource extends Resource
             DocumentsRelationManager::class,
             InvoicesRelationManager::class,
         ];
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()
+            ->with(['category', 'currentEngagement', 'currentInvoices', 'media']);
     }
 
     public static function getPages(): array

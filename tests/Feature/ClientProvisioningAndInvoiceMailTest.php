@@ -558,3 +558,32 @@ it('excludes cancelled and suspended provision elements from invoicing', functio
         ->and($overview['to_invoice']->pluck('id')->all())->toBe([$confirmed->id])
         ->and($overview['without_product'])->toBe(0);
 });
+
+it('filters ListClients by to_invoice and provision_in without session edition_id', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $provision = Provision::factory()->create(['name' => 'Bâche Spéciale', 'product_id' => null, 'edition_id' => 1]);
+    $billable = Client::create(['name' => 'Client Facturable']);
+    $empty = Client::create(['name' => 'Client Vide']);
+
+    ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $billable->id,
+        'provision_id'   => $provision->id,
+        'edition_id'     => 1,
+        'status'         => ProvisionElementStatusEnum::Confirmed,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 350,
+    ]);
+
+    Livewire::test(ListClients::class)
+        ->filterTable('to_invoice')
+        ->assertCanSeeTableRecords([$billable])
+        ->assertCanNotSeeTableRecords([$empty])
+        ->resetTableFilters()
+        ->filterTable('provision_in', [$provision->id])
+        ->assertCanSeeTableRecords([$billable])
+        ->assertCanNotSeeTableRecords([$empty]);
+});
