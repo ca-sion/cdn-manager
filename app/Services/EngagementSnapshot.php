@@ -32,11 +32,15 @@ class EngagementSnapshot
             ->get()
             ->keyBy('client_id');
 
-        return $ids->mapWithKeys(fn (int $id) => [$id => [
-            'existed' => $engagements->has($id),
-            'stage'   => $engagements[$id]?->stage?->value,
-            'status'  => $engagements[$id]?->status?->value,
-        ]])->all();
+        return $ids->mapWithKeys(function (int $id) use ($engagements): array {
+            $engagement = $engagements->get($id);
+
+            return [$id => [
+                'existed' => $engagement !== null,
+                'stage'   => $engagement?->stage?->value,
+                'status'  => $engagement?->status?->value,
+            ]];
+        })->all();
     }
 
     /**

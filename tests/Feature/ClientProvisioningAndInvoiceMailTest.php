@@ -12,6 +12,7 @@ use App\Models\RunRegistration;
 use App\Enums\InvoiceStatusEnum;
 use App\Enums\RunRegistrationType;
 use App\Services\ClientMergeService;
+use App\Services\EngagementSnapshot;
 use App\Notifications\ClientSendInvoice;
 use App\Services\ClientProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -204,4 +205,17 @@ it('tailors invoice email copy for courses vs prestations without attaching pdf 
         ->and($prestationBody)->toContain('Selon notre partenariat')
         ->and($prestationBody)->not->toContain('500')
         ->and($prestationBody)->not->toContain('attaché');
+});
+
+it('captures engagement snapshot without failing when a client has no engagement for the current edition', function () {
+    $client = Client::create(['name' => 'Ancien Client Sans Engagement 2026']);
+    $client->clientEngagements()->delete();
+
+    $snapshot = EngagementSnapshot::capture([$client->id]);
+
+    expect($snapshot[$client->id])->toBe([
+        'existed' => false,
+        'stage'   => null,
+        'status'  => null,
+    ]);
 });
