@@ -219,3 +219,26 @@ it('captures engagement snapshot without failing when a client has no engagement
         'status'  => null,
     ]);
 });
+
+it('replaces client invoicing_email only when explicitly requested during association', function () {
+    $client = Client::create([
+        'name'            => 'Entreprise Test',
+        'invoicing_email' => 'ancien@entreprise.ch',
+    ]);
+
+    $registration = RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::Company,
+        'company_name'          => 'Entreprise Test',
+        'invoicing_email'       => 'nouveau@entreprise.ch',
+        'contact_email'         => 'contact@entreprise.ch',
+    ]);
+
+    app(ClientProvisioningService::class)->associateRegistrationsToClient(
+        [$registration],
+        $client,
+        syncContact: true,
+        replaceInvoicingEmail: true,
+    );
+
+    expect($client->fresh()->invoicing_email)->toBe('nouveau@entreprise.ch');
+});

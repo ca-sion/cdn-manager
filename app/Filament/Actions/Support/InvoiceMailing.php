@@ -14,7 +14,7 @@ class InvoiceMailing
     public static function sendReason(?Invoice $invoice): ?string
     {
         return self::commonReason($invoice) ?? (! $invoice->status?->canBeSent()
-            ? 'statut « '.$invoice->status?->getLabel().' » : seules les factures Brouillon / Prêt / À modifier sont envoyées'
+            ? 'statut « '.$invoice->status?->getLabel().' » : seules les factures Brouillon / Prêt / Envoyé / À modifier sont envoyées'
             : null);
     }
 

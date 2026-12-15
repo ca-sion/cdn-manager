@@ -411,8 +411,23 @@ class BulkInvoicingTest extends TestCase
             ->assertTableActionHidden('relaunchInvoice', $paid)
             ->assertTableActionVisible('sendInvoice', $ready)
             ->assertTableActionHidden('relaunchInvoice', $ready)
-            ->assertTableActionHidden('sendInvoice', $sent)
+            ->assertTableActionVisible('sendInvoice', $sent)
             ->assertTableActionVisible('relaunchInvoice', $sent);
+    }
+
+    public function test_bulk_send_allows_checking_already_sent_invoice_without_preselecting_it(): void
+    {
+        Notification::fake();
+        $sent = $this->invoice(Client::factory()->create(['invoicing_email' => 'nouveau@exemple.ch']), InvoiceStatusEnum::Sent);
+
+        Livewire::test(ListInvoices::class)
+            ->mountTableBulkAction('sendInvoices', [$sent])
+            ->assertMountedActionModalSee('0 facture(s) peuvent être envoyées · 0 ignorée(s)')
+            ->assertMountedActionModalSee($sent->number)
+            ->setTableBulkActionData(['record_ids' => [$sent->id]])
+            ->callMountedTableBulkAction();
+
+        Notification::assertSentTo($sent->client, ClientSendInvoice::class);
     }
 
     public function test_row_send_confirmation_names_the_exact_invoice_and_recipient(): void

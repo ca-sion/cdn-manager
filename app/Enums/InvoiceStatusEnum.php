@@ -46,11 +46,11 @@ enum InvoiceStatusEnum: string implements HasColor, HasLabel
     }
 
     /**
-     * Statuses from which the invoice may be (first) sent to the client.
+     * Statuses from which the invoice may be sent (or resent) to the client.
      */
     public function canBeSent(): bool
     {
-        return in_array($this, [self::Draft, self::Ready, self::ToModify], true);
+        return in_array($this, [self::Draft, self::Ready, self::Sent, self::ToModify], true);
     }
 
     /**

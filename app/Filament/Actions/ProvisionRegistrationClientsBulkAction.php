@@ -11,6 +11,7 @@ use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Text;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
@@ -66,7 +67,10 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                     )->weight('bold'),
                 ];
 
-                $clientOptions = Client::orderBy('name')->pluck('name', 'id')->all();
+                $clientsById = Client::orderBy('name')
+                    ->get(['id', 'name', 'invoicing_email', 'email'])
+                    ->keyBy('id');
+                $clientOptions = $clientsById->pluck('name', 'id')->all();
 
                 foreach ($groups as $index => $group) {
                     $prefix = "groups.g_{$index}";
@@ -110,8 +114,26 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                                 ->options($clientOptions)
                                 ->default($topCandidate['client']->id ?? null)
                                 ->searchable()
+                                ->live()
                                 ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'associate')
                                 ->required(fn (Get $get): bool => $get("{$prefix}.mode") === 'associate'),
+
+                            Text::make(function (Get $get) use ($clientsById, $prefix, $data): string {
+                                $clientId = $get("{$prefix}.client_id");
+                                $selectedClient = $clientId ? $clientsById->get((int) $clientId) : null;
+                                $currentEmail = $selectedClient?->invoicing_email ?: ($selectedClient?->email ?: 'aucun');
+                                $regEmail = $data['invoicing_email'] ?: ($data['email'] ?: 'aucun');
+
+                                return "E-mail facturation actuel du client : {$currentEmail} · E-mail de l'inscription : {$regEmail}";
+                            })
+                                ->columnSpanFull()
+                                ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'associate'),
+
+                            Checkbox::make("{$prefix}.replace_invoicing_email")
+                                ->label('Remplacer l\'e-mail de facturation du client par : '.($data['invoicing_email'] ?: $data['email']))
+                                ->default(fn () => blank($topCandidate['client']?->invoicing_email))
+                                ->columnSpanFull()
+                                ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'associate' && filled($data['invoicing_email'] ?: $data['email'])),
 
                             TextInput::make("{$prefix}.name")
                                 ->label('Nom du nouveau client')
@@ -156,7 +178,8 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                     try {
                         if ($mode === 'associate') {
                             $client = Client::findOrFail((int) $groupData['client_id']);
-                            $service->associateRegistrationsToClient($registrations, $client, syncContact: true);
+                            $replaceEmail = (bool) ($groupData['replace_invoicing_email'] ?? false);
+                            $service->associateRegistrationsToClient($registrations, $client, syncContact: true, replaceInvoicingEmail: $replaceEmail);
                             $associated++;
                         } elseif ($mode === 'create') {
                             $overrides = [

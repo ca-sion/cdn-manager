@@ -24,6 +24,11 @@ class SendInvoiceBulkAction extends InvoiceMailingBulkAction
         return InvoiceMailing::sendReason($invoice);
     }
 
+    protected function defaultChecked(Invoice $invoice): bool
+    {
+        return $invoice->status !== InvoiceStatusEnum::Sent;
+    }
+
     protected function dispatchMail(Invoice $invoice): void
     {
         $invoice->client->notify(new ClientSendInvoice($invoice));

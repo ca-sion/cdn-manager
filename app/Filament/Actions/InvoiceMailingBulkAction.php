@@ -28,6 +28,12 @@ abstract class InvoiceMailingBulkAction extends BulkAction
     /** Envoie l'e-mail et met à jour le statut. */
     abstract protected function dispatchMail(Invoice $invoice): void;
 
+    /** Indique si la facture éligible est cochée par défaut dans la modale. */
+    protected function defaultChecked(Invoice $invoice): bool
+    {
+        return true;
+    }
+
     abstract protected function verb(): string;
 
     protected function setUp(): void
@@ -57,7 +63,9 @@ abstract class InvoiceMailingBulkAction extends BulkAction
                         $disabled[] = $key;
                     } else {
                         $descriptions[$key] = InvoiceMailing::describe($invoice);
-                        $default[] = $key;
+                        if ($this->defaultChecked($invoice)) {
+                            $default[] = $key;
+                        }
                     }
                 }
 

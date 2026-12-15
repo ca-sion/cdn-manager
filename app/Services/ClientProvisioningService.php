@@ -270,10 +270,11 @@ class ClientProvisioningService
         Collection|array $registrations,
         Client $client,
         bool $syncContact = true,
+        bool $replaceInvoicingEmail = false,
     ): void {
         $items = collect($registrations);
 
-        DB::transaction(function () use ($items, $client, $syncContact): void {
+        DB::transaction(function () use ($items, $client, $syncContact, $replaceInvoicingEmail): void {
             $ids = $items->pluck('id')->filter()->values();
             if ($ids->isNotEmpty()) {
                 RunRegistration::whereIn('id', $ids)->update(['client_id' => $client->id]);
@@ -282,7 +283,7 @@ class ClientProvisioningService
             foreach ($items as $registration) {
                 $registration->client_id = $client->id;
                 if ($syncContact) {
-                    $this->attachContactFromRegistration($client, $registration);
+                    $this->attachContactFromRegistration($client, $registration, $replaceInvoicingEmail);
                 }
             }
         });
@@ -291,14 +292,18 @@ class ClientProvisioningService
     /**
      * Crée ou retrouve le contact de l'inscription et l'attache au client sans détacher les autres contacts.
      */
-    public function attachContactFromRegistration(Client $client, RunRegistration $registration): void
-    {
+    public function attachContactFromRegistration(
+        Client $client,
+        RunRegistration $registration,
+        bool $replaceInvoicingEmail = false,
+    ): void {
         $contactEmail = $registration->contact_email ? Str::lower(trim((string) $registration->contact_email)) : null;
         $invoicingEmail = $registration->invoicing_email ? Str::lower(trim((string) $registration->invoicing_email)) : null;
+        $candidateInvoicingEmail = $invoicingEmail ?: $contactEmail;
 
-        // Ne renseigner l'email de facturation du client que s'il est vide
-        if ($invoicingEmail && blank($client->invoicing_email)) {
-            $client->update(['invoicing_email' => $invoicingEmail]);
+        // Ne renseigner l'e-mail de facturation du client que s'il est vide ou si l'utilisateur a demandé son remplacement
+        if ($candidateInvoicingEmail && ($replaceInvoicingEmail || blank($client->invoicing_email))) {
+            $client->update(['invoicing_email' => $candidateInvoicingEmail]);
         }
 
         if (! $contactEmail && (! $registration->contact_first_name && ! $registration->contact_last_name)) {

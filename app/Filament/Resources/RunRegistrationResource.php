@@ -21,6 +21,7 @@ use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Text;
 use Filament\Actions\DeleteBulkAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Textarea;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Forms\Components\TextInput;
@@ -31,6 +32,7 @@ use Illuminate\Database\Eloquent\Builder;
 use App\Filament\Actions\InvoicePdfAction;
 use App\Filament\Actions\SendInvoiceAction;
 use App\Services\ClientProvisioningService;
+use Filament\Schemas\Components\Utilities\Get;
 use App\Filament\Actions\RelaunchInvoiceAction;
 use App\Filament\Actions\PrintEliteContractAction;
 use App\Filament\Actions\SendClientVouchersAction;
@@ -266,16 +268,41 @@ class RunRegistrationResource extends Resource
                     Action::make('associateClient')
                         ->label('Associer à un client')
                         ->icon('heroicon-o-user-group')
-                        ->schema([
-                            Select::make('client_id')
-                                ->label('Sélectionner le client')
-                                ->options(fn () => Client::orderBy('name')->pluck('name', 'id'))
-                                ->searchable()
-                                ->required(),
-                        ])
+                        ->schema(function (RunRegistration $record): array {
+                            $regEmail = $record->invoicing_email ?: $record->contact_email;
+                            $clientsById = Client::orderBy('name')->get(['id', 'name', 'invoicing_email', 'email'])->keyBy('id');
+
+                            return [
+                                Select::make('client_id')
+                                    ->label('Sélectionner le client')
+                                    ->options($clientsById->pluck('name', 'id')->all())
+                                    ->searchable()
+                                    ->live()
+                                    ->required(),
+                                Text::make(function (Get $get) use ($clientsById, $regEmail): string {
+                                    $clientId = $get('client_id');
+                                    if (! $clientId) {
+                                        return 'E-mail de l\'inscription : '.($regEmail ?: 'aucun');
+                                    }
+                                    $client = $clientsById->get((int) $clientId);
+                                    $currentEmail = $client?->invoicing_email ?: ($client?->email ?: 'aucun');
+
+                                    return "E-mail facturation actuel du client : {$currentEmail} · E-mail de l'inscription : ".($regEmail ?: 'aucun');
+                                }),
+                                Checkbox::make('replace_invoicing_email')
+                                    ->label('Remplacer l\'e-mail de facturation du client par : '.($regEmail ?: ''))
+                                    ->default(false)
+                                    ->visible(filled($regEmail)),
+                            ];
+                        })
                         ->action(function (RunRegistration $record, array $data) {
                             $client = Client::findOrFail((int) $data['client_id']);
-                            app(ClientProvisioningService::class)->associateRegistrationsToClient([$record], $client, syncContact: true);
+                            app(ClientProvisioningService::class)->associateRegistrationsToClient(
+                                [$record],
+                                $client,
+                                syncContact: true,
+                                replaceInvoicingEmail: (bool) ($data['replace_invoicing_email'] ?? false),
+                            );
                             Notification::make()->title('Client associé avec succès.')->success()->send();
                         }),
 
