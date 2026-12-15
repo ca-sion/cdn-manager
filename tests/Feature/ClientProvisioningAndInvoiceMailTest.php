@@ -15,7 +15,9 @@ use App\Models\ClientCategory;
 use App\Models\RunRegistration;
 use App\Enums\InvoiceStatusEnum;
 use App\Models\ProvisionElement;
+use App\Enums\EngagementStageEnum;
 use App\Enums\RunRegistrationType;
+use App\Enums\EngagementStatusEnum;
 use App\Services\ClientMergeService;
 use App\Services\EngagementSnapshot;
 use App\Notifications\ClientSendInvoice;
@@ -443,7 +445,7 @@ it('filters ProvisionElements by client category and renders Client to_invoice_s
     $sponsor = Client::create(['name' => 'Sponsor Cat', 'category_id' => $catSponsor->id]);
     $other = Client::create(['name' => 'Autre Cat', 'category_id' => $catOther->id]);
 
-    $provision = Provision::factory()->create(['name' => 'Annonce Programme', 'edition_id' => 1]);
+    $provision = Provision::factory()->create(['name' => 'Annonce Programme', 'product_id' => null, 'edition_id' => 1]);
 
     $peSponsor = ProvisionElement::factory()->create([
         'recipient_type' => Client::class,
@@ -471,4 +473,40 @@ it('filters ProvisionElements by client category and renders Client to_invoice_s
 
     Livewire::test(ListClients::class)
         ->assertCanSeeTableRecords([$sponsor, $other]);
+});
+
+it('unchecks lost, cancelled and action_required clients by default in BulkInvoicePreview', function () {
+    $provision = Provision::factory()->create(['name' => 'Stand', 'product_id' => null, 'edition_id' => 1]);
+
+    $makeClient = function (string $name, EngagementStageEnum $stage, ?EngagementStatusEnum $status = null) use ($provision) {
+        $c = Client::create(['name' => $name, 'invoicing_email' => 'ok@test.ch']);
+        ProvisionElement::factory()->create([
+            'recipient_type' => Client::class,
+            'recipient_id'   => $c->id,
+            'provision_id'   => $provision->id,
+            'edition_id'     => 1,
+            'has_product'    => true,
+            'quantity'       => 1,
+            'cost'           => 100,
+        ]);
+        $c->currentEngagement()->update([
+            'stage'  => $stage->value,
+            'status' => $status?->value,
+        ]);
+
+        return $c;
+    };
+
+    $ok = $makeClient('Client OK', EngagementStageEnum::Confirmed);
+    $lost = $makeClient('Client Perdu', EngagementStageEnum::Lost);
+    $cancelled = $makeClient('Client Annulé', EngagementStageEnum::Confirmed, EngagementStatusEnum::Cancelled);
+    $actionReq = $makeClient('Client Action Requise', EngagementStageEnum::Confirmed, EngagementStatusEnum::ActionRequired);
+
+    $preview = BulkInvoicePreview::provisions([$ok->id, $lost->id, $cancelled->id, $actionReq->id]);
+
+    expect($preview['default'])->toBe([$ok->id, $actionReq->id])
+        ->and($preview['disabled'])->toBeEmpty()
+        ->and($preview['descriptions'][$lost->id])->toContain('Perdu')
+        ->and($preview['descriptions'][$cancelled->id])->toContain('Annulé')
+        ->and($preview['descriptions'][$actionReq->id])->toContain('Action requise');
 });

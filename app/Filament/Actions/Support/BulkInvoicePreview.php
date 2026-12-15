@@ -5,7 +5,9 @@ namespace App\Filament\Actions\Support;
 use App\Models\Client;
 use Illuminate\Support\Number;
 use App\Services\InvoiceService;
+use App\Enums\EngagementStageEnum;
 use Illuminate\Support\Collection;
+use App\Enums\EngagementStatusEnum;
 use App\Services\RunRegistrationService;
 
 /**
@@ -24,7 +26,7 @@ class BulkInvoicePreview
     public static function provisions(array $clientIds): array
     {
         InvoiceService::prime($clientIds);
-        $clients = Client::with('contacts')
+        $clients = Client::with(['contacts', 'currentEngagement'])
             ->whereIn('id', $clientIds)
             ->get(['id', 'name', 'email', 'invoicing_email'])
             ->keyBy('id');
@@ -74,12 +76,20 @@ class BulkInvoicePreview
             if ($itemsPreview !== '') {
                 $description .= " [{$itemsPreview}]";
             }
+
+            $engagementAlert = self::engagementAlert($client);
+            if ($engagementAlert !== null) {
+                $warnings[] = $engagementAlert['message'];
+            }
+
             if ($warnings !== []) {
                 $description .= ' ⚠ '.implode(' · ', $warnings);
             }
 
             $result['descriptions'][$clientId] = $description;
-            $result['default'][] = $clientId;
+            if (! ($engagementAlert['uncheck'] ?? false)) {
+                $result['default'][] = $clientId;
+            }
         }
 
         return $result;
@@ -96,12 +106,16 @@ class BulkInvoicePreview
     {
         $service = app(RunRegistrationService::class);
         $service->prime($clientIds);
-        $names = Client::whereIn('id', $clientIds)->pluck('name', 'id');
+        $clients = Client::with('currentEngagement')
+            ->whereIn('id', $clientIds)
+            ->get(['id', 'name'])
+            ->keyBy('id');
         $result = ['options' => [], 'descriptions' => [], 'default' => [], 'disabled' => [], 'counts' => ['todo' => 0, 'nothing' => 0]];
 
         foreach ($clientIds as $clientId) {
+            $client = $clients->get($clientId);
             $plan = $service->plan($clientId);
-            $result['options'][$clientId] = $names[$clientId] ?? 'Client #'.$clientId;
+            $result['options'][$clientId] = $client?->name ?? 'Client #'.$clientId;
 
             if ($plan['elements']->isEmpty()) {
                 $result['counts']['nothing']++;
@@ -114,7 +128,10 @@ class BulkInvoicePreview
             }
 
             $result['counts']['todo']++;
-            $result['default'][] = $clientId;
+            $engagementAlert = self::engagementAlert($client);
+            if (! ($engagementAlert['uncheck'] ?? false)) {
+                $result['default'][] = $clientId;
+            }
             $amount = Number::currency($plan['amount'], 'CHF', 'fr_CH');
 
             $text = ($plan['draft'] ? "Recalcule le brouillon {$plan['draft']->number}" : 'Nouvelle facture')
@@ -127,13 +144,51 @@ class BulkInvoicePreview
             if ($plan['quota_ids'] !== []) {
                 $text .= ' · '.count($plan['quota_ids']).' marquée(s) « incluse(s) » par le quota';
             }
-            if ($plan['warnings'] !== []) {
-                $text .= ' ⚠ '.implode(' ; ', $plan['warnings']);
+            $warnings = $plan['warnings'];
+            if ($engagementAlert !== null) {
+                $warnings[] = $engagementAlert['message'];
+            }
+            if ($warnings !== []) {
+                $text .= ' ⚠ '.implode(' ; ', $warnings);
             }
             $result['descriptions'][$clientId] = $text;
         }
 
         return $result;
+    }
+
+    /**
+     * @return array{message: string, uncheck: bool}|null
+     */
+    protected static function engagementAlert(?Client $client): ?array
+    {
+        $engagement = $client?->currentEngagement;
+        if (! $engagement) {
+            return null;
+        }
+
+        if (in_array($engagement->stage, [EngagementStageEnum::Lost, EngagementStageEnum::Suspended], true)) {
+            return [
+                'message' => 'Suivi : '.$engagement->stage->getLabel().' (décoché par défaut)',
+                'uncheck' => true,
+            ];
+        }
+
+        if ($engagement->status === EngagementStatusEnum::Cancelled) {
+            return [
+                'message' => 'Suivi : '.$engagement->status->getLabel().' (décoché par défaut)',
+                'uncheck' => true,
+            ];
+        }
+
+        if ($engagement->status === EngagementStatusEnum::ActionRequired) {
+            return [
+                'message' => 'Suivi : '.$engagement->status->getLabel().' (à vérifier)',
+                'uncheck' => false,
+            ];
+        }
+
+        return null;
     }
 
     /**
