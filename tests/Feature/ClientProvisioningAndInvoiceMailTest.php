@@ -21,6 +21,7 @@ use App\Enums\RunRegistrationType;
 use App\Enums\EngagementStatusEnum;
 use App\Services\ClientMergeService;
 use App\Services\EngagementSnapshot;
+use Illuminate\Support\Facades\View;
 use App\Notifications\ClientSendInvoice;
 use App\Enums\ProvisionElementStatusEnum;
 use App\Filament\Resources\ClientResource;
@@ -28,6 +29,7 @@ use App\Services\ClientProvisioningService;
 use App\Services\RegistrationTableReconciler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Filament\Actions\Support\BulkInvoicePreview;
+use ElicDev\SiteProtection\Http\Middleware\SiteProtection;
 use App\Filament\Resources\ClientResource\Pages\ListClients;
 use App\Filament\Resources\RunRegistrationResource\Pages\ListRunRegistrations;
 use App\Filament\Resources\ProvisionElementResource\Pages\ListProvisionElements;
@@ -615,4 +617,40 @@ it('renders client invoices column once per client even with multiple invoices',
 
     expect(substr_count($html, 'Éditer la facture 2026881'))->toBe(1)
         ->and(substr_count($html, 'Éditer la facture 2026882'))->toBe(1);
+});
+
+it('groups legacy "(x participant(s))" invoice lines together in financialReport', function () {
+    $this->withoutMiddleware([SiteProtection::class]);
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $client = Client::create(['name' => 'Client Rapport']);
+    Invoice::create([
+        'client_id'  => $client->id,
+        'edition_id' => 1,
+        'number'     => '2026901',
+        'date'       => now(),
+        'due_date'   => now()->addDays(30),
+        'status'     => InvoiceStatusEnum::Sent,
+        'positions'  => [
+            ['name' => 'Course Dames (1 participant)', 'quantity' => 1, 'cost' => 40, 'tax_rate' => 0],
+            ['name' => 'Course Dames (3 participants)', 'quantity' => 3, 'cost' => 40, 'tax_rate' => 0],
+            ['name' => 'Course Hommes (moins de 4:30) (2 participants)', 'quantity' => 2, 'cost' => 40, 'tax_rate' => 0],
+        ],
+    ]);
+
+    $capturedProducts = null;
+    View::composer('pdf.financial-report', function ($view) use (&$capturedProducts) {
+        $capturedProducts = $view->getData()['invoicedByProduct'];
+    });
+
+    $response = $this->get(route('reports.financial', ['edition' => '2026']));
+
+    $response->assertStatus(200);
+
+    expect($capturedProducts)->not->toBeNull()
+        ->and($capturedProducts->keys()->all())->toBe(['Course Dames', 'Course Hommes (moins de 4:30)'])
+        ->and($capturedProducts->get('Course Dames')['quantity'])->toBe(4)
+        ->and($capturedProducts->get('Course Dames')['total'])->toBe(160.0)
+        ->and($capturedProducts->get('Course Hommes (moins de 4:30)')['quantity'])->toBe(2);
 });

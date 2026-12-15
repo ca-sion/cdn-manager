@@ -864,8 +864,8 @@ class ReportsController extends Controller
         $allInvoices->each(function ($invoice) use (&$invoicedByProduct) {
             foreach ($invoice->items as $item) {
                 // $item is an object with { name, cost, quantity, price: { amount ... } }
-                // Aggregate by name
-                $name = $item->name;
+                // Aggregate by normalized name (strip trailing "(X participant(s))" from legacy invoice lines)
+                $name = trim((string) preg_replace('/\s*\(\d+\s+participants?\)\s*$/ui', '', (string) $item->name));
                 $amount = $item->price->amount ?? 0;
                 $quantity = $item->quantity ?? 0;
 
