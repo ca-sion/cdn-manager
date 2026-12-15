@@ -16,6 +16,7 @@ use App\Enums\RunRegistrationType;
 use App\Services\ClientMergeService;
 use App\Services\EngagementSnapshot;
 use App\Notifications\ClientSendInvoice;
+use App\Filament\Resources\ClientResource;
 use App\Services\ClientProvisioningService;
 use App\Services\RegistrationTableReconciler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -302,7 +303,8 @@ it('displays the target invoicing email column on ListRunRegistrations', functio
 
     Livewire::test(ListRunRegistrations::class)
         ->assertSee('compta-reelle@affichage.ch')
-        ->assertSee('autre-saisie@affichage.ch (différent)');
+        ->assertSee('autre-saisie@affichage.ch (différent)')
+        ->assertSee(ClientResource::getUrl('edit', ['record' => $client->id]));
 });
 
 it('keeps distinct services with the same email in separate groups and marks email-only match as probable', function () {

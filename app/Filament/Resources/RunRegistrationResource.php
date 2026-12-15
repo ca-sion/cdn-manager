@@ -252,6 +252,8 @@ class RunRegistrationResource extends Resource
                 TextColumn::make('client.name')
                     ->label('Client')
                     ->placeholder('Non associé')
+                    ->url(fn (RunRegistration $record): ?string => $record->client_id ? ClientResource::getUrl('edit', ['record' => $record->client_id]) : null)
+                    ->openUrlInNewTab()
                     ->searchable(),
                 TextColumn::make('invoicing_target_email')
                     ->label('E-mail facturation')
