@@ -11,6 +11,7 @@ use Filament\Tables\Table;
 use Filament\Actions\Action;
 use Filament\Schemas\Schema;
 use App\Enums\MediaStatusEnum;
+use App\Models\ClientCategory;
 use Illuminate\Support\Number;
 use App\Models\ProvisionElement;
 use App\Services\InvoiceService;
@@ -600,6 +601,19 @@ class ProvisionElementResource extends Resource
                     ->searchable()
                     ->preload()
                     ->relationship('client', 'name'),
+                SelectFilter::make('client_category')
+                    ->label('Catégorie de client')
+                    ->multiple()
+                    ->searchable()
+                    ->options(fn () => ClientCategory::orderBy('name')->pluck('name', 'id')->all())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $values = $data['values'] ?? [];
+                        if (empty($values)) {
+                            return $query;
+                        }
+
+                        return $query->whereHas('client', fn (Builder $q) => $q->whereIn('category_id', $values));
+                    }),
                 SelectFilter::make('edition')
                     ->label('Édition')
                     ->multiple()

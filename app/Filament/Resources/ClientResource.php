@@ -14,6 +14,7 @@ use Filament\Schemas\Schema;
 use App\Models\ClientCategory;
 use App\Models\ClientEngagement;
 use App\Models\ProvisionElement;
+use App\Services\InvoiceService;
 use Filament\Actions\BulkAction;
 use Filament\Actions\EditAction;
 use Filament\Resources\Resource;
@@ -21,6 +22,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Support\Enums\Width;
 use App\Enums\EngagementStageEnum;
 use App\Enums\EngagementStatusEnum;
+use Filament\Tables\Filters\Filter;
 use Illuminate\Contracts\View\View;
 use App\Services\ClientMergeService;
 use Filament\Forms\Components\Radio;
@@ -314,6 +316,20 @@ class ClientResource extends Resource
                     ->dateTimeTooltip('d.m.Y H:i:s')
                     ->toggleable()
                     ->sortable(),
+                TextColumn::make('to_invoice_summary')
+                    ->label('À facturer')
+                    ->state(function (Client $record): ?string {
+                        $preview = InvoiceService::previewInvoiceByClient($record->id);
+                        if ($preview['action'] === 'nothing') {
+                            return null;
+                        }
+
+                        return $preview['count'].' prest. · '.number_format($preview['amount'], 0, '.', "'").' CHF';
+                    })
+                    ->badge()
+                    ->color('warning')
+                    ->placeholder('—')
+                    ->toggleable(),
                 TextColumn::make('currentInvoices.number')
                     ->label('Factures')
                     ->toggleable()
@@ -324,6 +340,28 @@ class ClientResource extends Resource
             ])
             ->filters([
                 TrashedFilter::make(),
+                Filter::make('to_invoice')
+                    ->label('Prestations à facturer')
+                    ->query(function (Builder $query): Builder {
+                        $candidateIds = Client::query()
+                            ->whereHas('currentProvisionElements', fn (Builder $q) => $q->whereHas('provision', fn (Builder $p) => $p->whereNotNull('product_id')))
+                            ->pluck('id')
+                            ->all();
+
+                        if ($candidateIds === []) {
+                            return $query->whereRaw('1 = 0');
+                        }
+
+                        InvoiceService::prime($candidateIds);
+                        $toInvoiceIds = collect($candidateIds)
+                            ->filter(fn (int $id) => InvoiceService::previewInvoiceByClient($id)['action'] !== 'nothing')
+                            ->values()
+                            ->all();
+
+                        return $toInvoiceIds !== []
+                            ? $query->whereIn('id', $toInvoiceIds)
+                            : $query->whereRaw('1 = 0');
+                    }),
                 SelectFilter::make('category')
                     ->label('Catégorie')
                     ->multiple()

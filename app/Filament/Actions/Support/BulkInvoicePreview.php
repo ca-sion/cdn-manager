@@ -24,13 +24,17 @@ class BulkInvoicePreview
     public static function provisions(array $clientIds): array
     {
         InvoiceService::prime($clientIds);
-        $names = Client::whereIn('id', $clientIds)->pluck('name', 'id');
+        $clients = Client::with('contacts')
+            ->whereIn('id', $clientIds)
+            ->get(['id', 'name', 'email', 'invoicing_email'])
+            ->keyBy('id');
         $result = ['options' => [], 'descriptions' => [], 'default' => [], 'disabled' => [], 'counts' => ['new' => 0, 'draft' => 0, 'nothing' => 0]];
 
         foreach ($clientIds as $clientId) {
+            $client = $clients->get($clientId);
             $preview = InvoiceService::previewInvoiceByClient($clientId);
             $result['counts'][$preview['action']]++;
-            $result['options'][$clientId] = $names[$clientId] ?? 'Client #'.$clientId;
+            $result['options'][$clientId] = $client?->name ?? 'Client #'.$clientId;
             $amount = Number::currency($preview['amount'], 'CHF', 'fr_CH');
 
             if ($preview['action'] === 'nothing') {
@@ -40,9 +44,41 @@ class BulkInvoicePreview
                 continue;
             }
 
-            $result['descriptions'][$clientId] = ($preview['action'] === 'draft'
+            $overview = InvoiceService::billingOverview($clientId);
+            $itemsPreview = $overview['to_invoice']
+                ->take(3)
+                ->map(fn ($e) => ($e->provision?->name ?? 'Prestation').' ('.number_format((float) $e->price->amount, 0, '.', "'").')')
+                ->implode(', ');
+            if ($overview['to_invoice']->count() > 3) {
+                $itemsPreview .= ' + '.($overview['to_invoice']->count() - 3).' autre(s)';
+            }
+
+            $warnings = [];
+            if ($overview['without_product'] > 0) {
+                $warnings[] = $overview['without_product'].' sans produit';
+            }
+
+            $hasEmail = $client && (
+                filled($client->invoicing_email)
+                || filled($client->contacts->firstWhere('pivot.type', 'invoicing')?->email)
+                || filled($client->email)
+            );
+            if (! $hasEmail) {
+                $warnings[] = 'pas d\'e-mail de facturation';
+            }
+
+            $description = ($preview['action'] === 'draft'
                 ? "Complète le brouillon {$preview['draft']->number}"
                 : 'Nouvelle facture')." · {$preview['count']} prestation(s) · {$amount}";
+
+            if ($itemsPreview !== '') {
+                $description .= " [{$itemsPreview}]";
+            }
+            if ($warnings !== []) {
+                $description .= ' ⚠ '.implode(' · ', $warnings);
+            }
+
+            $result['descriptions'][$clientId] = $description;
             $result['default'][] = $clientId;
         }
 

@@ -9,9 +9,12 @@ use Livewire\Livewire;
 use App\Models\Contact;
 use App\Models\Edition;
 use App\Models\Invoice;
+use App\Models\Provision;
 use App\Enums\ContactRoleEnum;
+use App\Models\ClientCategory;
 use App\Models\RunRegistration;
 use App\Enums\InvoiceStatusEnum;
+use App\Models\ProvisionElement;
 use App\Enums\RunRegistrationType;
 use App\Services\ClientMergeService;
 use App\Services\EngagementSnapshot;
@@ -20,7 +23,10 @@ use App\Filament\Resources\ClientResource;
 use App\Services\ClientProvisioningService;
 use App\Services\RegistrationTableReconciler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Filament\Actions\Support\BulkInvoicePreview;
+use App\Filament\Resources\ClientResource\Pages\ListClients;
 use App\Filament\Resources\RunRegistrationResource\Pages\ListRunRegistrations;
+use App\Filament\Resources\ProvisionElementResource\Pages\ListProvisionElements;
 
 uses(RefreshDatabase::class);
 
@@ -380,4 +386,89 @@ it('parses multi-rate and comment continuation rows in RegistrationTableReconcil
         ->and($client->invoicing_email)->toBe('mp-sg@mp-sta.vs.ch')
         ->and($client->invoicing_note)->toBe('bons vin chaud')
         ->and($reg->fresh()->client_id)->toBe($client->id);
+});
+
+it('shows provision details and missing email/product warnings in BulkInvoicePreview::provisions', function () {
+    $provisionWithProduct = Provision::factory()->create([
+        'name'       => 'Bâche Terrain',
+        'product_id' => null,
+        'edition_id' => 1,
+    ]);
+    $provisionWithoutProduct = Provision::factory()->create([
+        'name'       => 'Prestation sans produit',
+        'product_id' => null,
+        'edition_id' => 1,
+    ]);
+
+    $client = Client::create([
+        'name'            => 'Sponsor Sans Email',
+        'email'           => null,
+        'invoicing_email' => null,
+    ]);
+
+    ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $client->id,
+        'provision_id'   => $provisionWithProduct->id,
+        'edition_id'     => 1,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 500,
+        'tax_rate'       => 8.1,
+    ]);
+
+    ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $client->id,
+        'provision_id'   => $provisionWithoutProduct->id,
+        'edition_id'     => 1,
+        'has_product'    => false,
+    ]);
+
+    $preview = BulkInvoicePreview::provisions([$client->id]);
+    $description = $preview['descriptions'][$client->id];
+
+    expect($description)->toContain('Bâche Terrain')
+        ->and($description)->toContain('1 sans produit')
+        ->and($description)->toContain('pas d\'e-mail de facturation');
+});
+
+it('filters ProvisionElements by client category and renders Client to_invoice_summary', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $catSponsor = ClientCategory::create(['name' => 'Sponsors']);
+    $catOther = ClientCategory::create(['name' => 'Autres']);
+
+    $sponsor = Client::create(['name' => 'Sponsor Cat', 'category_id' => $catSponsor->id]);
+    $other = Client::create(['name' => 'Autre Cat', 'category_id' => $catOther->id]);
+
+    $provision = Provision::factory()->create(['name' => 'Annonce Programme', 'edition_id' => 1]);
+
+    $peSponsor = ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $sponsor->id,
+        'provision_id'   => $provision->id,
+        'edition_id'     => 1,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 300,
+    ]);
+    $peOther = ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $other->id,
+        'provision_id'   => $provision->id,
+        'edition_id'     => 1,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 200,
+    ]);
+
+    Livewire::test(ListProvisionElements::class)
+        ->filterTable('client_category', [$catSponsor->id])
+        ->assertCanSeeTableRecords([$peSponsor])
+        ->assertCanNotSeeTableRecords([$peOther]);
+
+    Livewire::test(ListClients::class)
+        ->assertCanSeeTableRecords([$sponsor, $other]);
 });
