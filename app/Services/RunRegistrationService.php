@@ -320,7 +320,7 @@ class RunRegistrationService
             $qty = $items->count();
 
             $positions->push([
-                'name'                         => ($product?->name ?? ($run?->name ?? ($first->run_name ?? 'Inscription Course'))).' ('.$qty.' participant'.($qty > 1 ? 's' : '').')',
+                'name'                         => $product?->name ?? ($run?->name ?? ($first->run_name ?? 'Inscription Course')),
                 'quantity'                     => $qty,
                 'unit'                         => 'pce',
                 'cost'                         => (float) ($product?->price?->amount ?? ($run?->cost ?? 0)),
@@ -334,7 +334,7 @@ class RunRegistrationService
         if ($freeElements->isNotEmpty()) {
             $freeQty = $freeElements->count();
             $positions->push([
-                'name'                         => 'Inscriptions incluses selon partenariat et vouchers ('.$freeQty.' participant'.($freeQty > 1 ? 's' : '').')',
+                'name'                         => 'Inscriptions incluses selon partenariat et vouchers',
                 'quantity'                     => $freeQty,
                 'unit'                         => 'pce',
                 'cost'                         => 0.00,
