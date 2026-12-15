@@ -6,6 +6,7 @@ namespace App\Filament\Actions;
 
 use Throwable;
 use App\Models\Client;
+use App\Models\ClientCategory;
 use App\Models\RunRegistration;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Hidden;
@@ -67,6 +68,7 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                     )->weight('bold'),
                 ];
 
+                $categoryOptions = ClientCategory::orderBy('name')->pluck('name', 'id')->all();
                 $clientsById = Client::orderBy('name')
                     ->get(['id', 'name', 'invoicing_email', 'email'])
                     ->keyBy('id');
@@ -147,6 +149,12 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                                 ->email()
                                 ->default($data['email'])
                                 ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'create'),
+
+                            Select::make("{$prefix}.category_id")
+                                ->label('Catégorie (optionnel)')
+                                ->options($categoryOptions)
+                                ->searchable()
+                                ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'create'),
                         ])
                         ->columns(2);
                 }
@@ -184,8 +192,9 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                             $associated++;
                         } elseif ($mode === 'create') {
                             $overrides = [
-                                'name'  => $groupData['name'] ?? null,
-                                'email' => $groupData['email'] ?? null,
+                                'name'        => $groupData['name'] ?? null,
+                                'email'       => $groupData['email'] ?? null,
+                                'category_id' => $groupData['category_id'] ?? null,
                             ];
                             $service->createClientFromRegistration($registrations->first(), $overrides, $registrations);
                             $created++;

@@ -39,6 +39,7 @@ use App\Filament\Actions\SendClientVouchersAction;
 use App\Filament\Actions\RegistrationExportActions;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use App\Filament\Actions\GenerateRegistrationInvoiceAction;
+use App\Filament\Actions\ReconcileRegistrationsTableAction;
 use App\Filament\Actions\GenerateRegistrationInvoicesBulkAction;
 use App\Filament\Actions\ProvisionRegistrationClientsBulkAction;
 use App\Filament\Resources\RunRegistrationResource\Pages\EditRunRegistration;
@@ -216,6 +217,28 @@ class RunRegistrationResource extends Resource
                     ->label('Participants')
                     ->counts('runRegistrationElements')
                     ->sortable(),
+                TextColumn::make('estimated_total')
+                    ->label('Montant estimé')
+                    ->getStateUsing(function (RunRegistration $record): string {
+                        if ($record->run_registration_type === RunRegistrationType::Elite) {
+                            return 'Élite (0 CHF)';
+                        }
+
+                        $total = $record->calculateEstimatedTotal();
+
+                        return number_format($total, 2, '.', "'").' CHF';
+                    })
+                    ->description(function (RunRegistration $record): ?string {
+                        $freeCount = $record->runRegistrationElements->where('has_free_registration_fee', true)->count();
+                        if ($freeCount === 0) {
+                            return null;
+                        }
+
+                        $paidCount = $record->runRegistrationElements->where('has_free_registration_fee', false)->count();
+
+                        return "{$paidCount} payant(s) · {$freeCount} gratuit(s)";
+                    })
+                    ->color(fn (RunRegistration $record): string => $record->calculateEstimatedTotal() > 0 ? 'success' : 'gray'),
                 TextColumn::make('locality')
                     ->label('Localité')
                     ->getStateUsing(fn ($record) => $record->invoicing_locality ?: $record->school_locality)
@@ -444,6 +467,7 @@ class RunRegistrationResource extends Resource
             ])
             ->headerActions([
                 ActionGroup::make([
+                    ReconcileRegistrationsTableAction::make(),
                     // Export Elite
                     Action::make('exportElite')
                         ->label('Export Élite')
@@ -796,7 +820,7 @@ class RunRegistrationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['client', 'invoice'])
+            ->with(['client', 'invoice', 'runRegistrationElements.run'])
             ->withoutGlobalScopes([
                 SoftDeletingScope::class,
             ]);

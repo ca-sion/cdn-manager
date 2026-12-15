@@ -17,6 +17,7 @@ use App\Services\ClientMergeService;
 use App\Services\EngagementSnapshot;
 use App\Notifications\ClientSendInvoice;
 use App\Services\ClientProvisioningService;
+use App\Services\RegistrationTableReconciler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Filament\Resources\RunRegistrationResource\Pages\ListRunRegistrations;
 
@@ -302,4 +303,79 @@ it('displays the target invoicing email column on ListRunRegistrations', functio
     Livewire::test(ListRunRegistrations::class)
         ->assertSee('compta-reelle@affichage.ch')
         ->assertSee('autre-saisie@affichage.ch (différent)');
+});
+
+it('keeps distinct services with the same email in separate groups and marks email-only match as probable', function () {
+    Client::create([
+        'name'            => 'EPASC - Martigny',
+        'invoicing_email' => 'denis.terrapon@edu.vs.ch',
+        'postal_code'     => '1920',
+        'locality'        => 'Martigny',
+    ]);
+
+    $regChateauneuf = RunRegistration::create([
+        'run_registration_type'  => RunRegistrationType::School,
+        'school_name'            => 'EPASC - Châteauneuf',
+        'invoicing_company_name' => 'EPASC - Châteauneuf',
+        'invoicing_email'        => 'denis.terrapon@edu.vs.ch',
+        'invoicing_postal_code'  => '1950',
+    ]);
+
+    $regScai = RunRegistration::create([
+        'run_registration_type'  => RunRegistrationType::School,
+        'school_name'            => 'EPASC - SCAI',
+        'invoicing_company_name' => 'EPASC - SCAI',
+        'invoicing_email'        => 'denis.terrapon@edu.vs.ch',
+        'invoicing_postal_code'  => '1920',
+    ]);
+
+    $service = app(ClientProvisioningService::class);
+    $groups = array_values($service->groupRegistrations(collect([$regChateauneuf, $regScai])));
+
+    expect($groups)->toHaveCount(2)
+        ->and($groups[0]['status'])->toBe('probable')
+        ->and($groups[0]['candidates']->first()['reason'])->toContain('nom différent')
+        ->and($groups[1]['status'])->toBe('probable');
+});
+
+it('parses multi-rate and comment continuation rows in RegistrationTableReconciler and syncs client data', function () {
+    $tsv = implode("\n", [
+        "Entreprise\tAdresse\tAdresse suppl.\tNPA\tVille\tMail facturation\tCommentaire facture\tNombre de personnes\tPrix unitaire\tTotal",
+        "EPASC - Martigny\tRue de Grimisuat 8\t\t1920\tMartigny\tdenis.terrapon@edu.vs.ch\t\t5\t25\t325",
+        "\t\t\t\t\t\t\t5\t40\t",
+        "Ministère public du Canton du Valais\tRue des Vergers 9\tCase postale 2305\t1950\tSion\tmp-sg@mp-sta.vs.ch\t\t27\t\t945",
+        "\t\t\t\t\t\tbons vin chaud\t27\t\t945",
+    ]);
+
+    $reconciler = app(RegistrationTableReconciler::class);
+    $rows = $reconciler->parseTsv($tsv);
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[0]['name'])->toBe('EPASC - Martigny')
+        ->and($rows[0]['count'])->toBe(10)
+        ->and($rows[0]['total'])->toBe(325.0)
+        ->and($rows[1]['name'])->toBe('Ministère public du Canton du Valais')
+        ->and($rows[1]['address_extension'])->toBe('Case postale 2305')
+        ->and($rows[1]['comment'])->toBe('bons vin chaud')
+        ->and($rows[1]['count'])->toBe(27)
+        ->and($rows[1]['total'])->toBe(945.0);
+
+    $reg = RunRegistration::create([
+        'run_registration_type'  => RunRegistrationType::Company,
+        'company_name'           => 'Ministère public du Canton du Valais',
+        'invoicing_company_name' => 'Ministère public du Canton du Valais',
+    ]);
+
+    $results = $reconciler->reconcile($rows);
+    $mpResult = collect($results)->firstWhere('row.name', 'Ministère public du Canton du Valais');
+
+    expect($mpResult['registration']->id)->toBe($reg->id)
+        ->and($mpResult['diffs'])->toContain('Client manquant');
+
+    $client = $reconciler->applyRowSync($mpResult['row'], $mpResult['registration'], $mpResult['client']);
+
+    expect($client->invoicing_address_extension)->toBe('Case postale 2305')
+        ->and($client->invoicing_email)->toBe('mp-sg@mp-sta.vs.ch')
+        ->and($client->invoicing_note)->toBe('bons vin chaud')
+        ->and($reg->fresh()->client_id)->toBe($client->id);
 });

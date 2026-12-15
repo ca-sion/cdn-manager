@@ -123,8 +123,14 @@ class ClientProvisioningService
                 ->map(fn ($e) => Str::lower(trim((string) $e)));
 
             if ($emails->isNotEmpty() && $clientEmails->intersect($emails)->isNotEmpty()) {
-                $score = max($score, 95);
-                $reasons[] = 'Même e-mail';
+                $sameOrMissingName = $targetName === '' || $this->normalizeName($client->name) === '' || $targetName === $this->normalizeName($client->name);
+                if ($sameOrMissingName) {
+                    $score = max($score, 95);
+                    $reasons[] = 'Même e-mail';
+                } else {
+                    $score = max($score, 75);
+                    $reasons[] = 'Même e-mail mais nom différent (autre service ?)';
+                }
             }
 
             $clientNormName = $this->normalizeName($client->name);
@@ -174,7 +180,9 @@ class ClientProvisioningService
      */
     public function groupRegistrations(Collection $registrations): array
     {
-        $registrations->loadMissing('school');
+        if ($registrations instanceof \Illuminate\Database\Eloquent\Collection) {
+            $registrations->loadMissing('school');
+        }
 
         $allClients = Client::query()
             ->select(['id', 'name', 'email', 'invoicing_email', 'postal_code', 'locality', 'address'])
@@ -194,8 +202,8 @@ class ClientProvisioningService
 
             $key = match (true) {
                 $registration->school_id !== null => 'school:'.$registration->school_id,
+                $nameKey !== ''                   => 'name:'.$nameKey.'|'.($emailKey ?: $postalKey),
                 $emailKey !== ''                  => 'email:'.$emailKey,
-                $nameKey !== ''                   => 'name:'.$nameKey.'|'.$postalKey,
                 default                           => 'reg:'.$registration->id,
             };
 
