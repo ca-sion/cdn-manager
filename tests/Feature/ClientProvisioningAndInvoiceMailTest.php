@@ -587,3 +587,32 @@ it('filters ListClients by to_invoice and provision_in without session edition_i
         ->assertCanSeeTableRecords([$billable])
         ->assertCanNotSeeTableRecords([$empty]);
 });
+
+it('renders client invoices column once per client even with multiple invoices', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $client = Client::create(['name' => 'Client Multi Factures']);
+    Invoice::create([
+        'client_id'  => $client->id,
+        'edition_id' => 1,
+        'number'     => '2026881',
+        'date'       => now(),
+        'due_date'   => now()->addDays(30),
+        'status'     => InvoiceStatusEnum::Paid,
+    ]);
+    Invoice::create([
+        'client_id'  => $client->id,
+        'edition_id' => 1,
+        'number'     => '2026882',
+        'date'       => now(),
+        'due_date'   => now()->addDays(30),
+        'status'     => InvoiceStatusEnum::Sent,
+    ]);
+
+    $component = Livewire::test(ListClients::class);
+    $html = $component->html();
+
+    expect(substr_count($html, 'Éditer la facture 2026881'))->toBe(1)
+        ->and(substr_count($html, 'Éditer la facture 2026882'))->toBe(1);
+});

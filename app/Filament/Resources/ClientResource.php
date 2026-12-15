@@ -334,8 +334,9 @@ class ClientResource extends Resource
                     ->color('warning')
                     ->placeholder('—')
                     ->toggleable(),
-                TextColumn::make('currentInvoices.number')
+                TextColumn::make('current_invoices_list')
                     ->label('Factures')
+                    ->state(fn (Client $record): ?string => $record->currentInvoices->isNotEmpty() ? '1' : null)
                     ->toggleable()
                     ->formatStateUsing(fn (Model $record): View => view(
                         'tables.columns.client-invoices',
