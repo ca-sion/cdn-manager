@@ -230,6 +230,54 @@ class RunRegistrationResource extends Resource
                     ->label('Client')
                     ->placeholder('Non associé')
                     ->searchable(),
+                TextColumn::make('invoicing_target_email')
+                    ->label('E-mail facturation')
+                    ->getStateUsing(function (RunRegistration $record): ?string {
+                        if ($record->client) {
+                            return $record->client->invoicingContactEmail ?: 'Aucun e-mail';
+                        }
+
+                        return null;
+                    })
+                    ->placeholder('Client non associé')
+                    ->description(function (RunRegistration $record): ?string {
+                        $regEmail = $record->invoicing_email ?: $record->contact_email;
+
+                        if (! $record->client) {
+                            return $regEmail ? "Inscription : {$regEmail}" : null;
+                        }
+
+                        $clientEmail = $record->client->invoicingContactEmail;
+
+                        if ($regEmail && $clientEmail && strcasecmp(trim($regEmail), trim($clientEmail)) !== 0) {
+                            return "Inscription : {$regEmail} (différent)";
+                        }
+
+                        return null;
+                    })
+                    ->color(function (RunRegistration $record): ?string {
+                        if (! $record->client) {
+                            return 'gray';
+                        }
+
+                        if (blank($record->client->invoicingContactEmail)) {
+                            return 'danger';
+                        }
+
+                        $regEmail = $record->invoicing_email ?: $record->contact_email;
+                        if ($regEmail && strcasecmp(trim($regEmail), trim($record->client->invoicingContactEmail)) !== 0) {
+                            return 'warning';
+                        }
+
+                        return null;
+                    })
+                    ->copyable()
+                    ->searchable(query: function (Builder $query, string $search) {
+                        return $query->whereHas('client', function (Builder $q) use ($search) {
+                            $q->where('invoicing_email', 'like', "%{$search}%")
+                                ->orWhere('email', 'like', "%{$search}%");
+                        })->orWhere('invoicing_email', 'like', "%{$search}%");
+                    }),
                 TextColumn::make('invoice_status')
                     ->label('Facture')
                     ->badge()
@@ -748,6 +796,7 @@ class RunRegistrationResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
+            ->with(['client', 'invoice'])
             ->withoutGlobalScopes([
                 SoftDeletingScope::class,
             ]);

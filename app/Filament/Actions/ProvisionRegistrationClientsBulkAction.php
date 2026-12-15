@@ -77,6 +77,7 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                     $regCount = $group['registrations']->count();
                     $data = $group['data'];
                     $topCandidate = $group['candidates']->first();
+                    $topClient = is_array($topCandidate) ? ($topCandidate['client'] ?? null) : null;
 
                     $statusHint = match ($group['status']) {
                         'exact'    => 'Correspondance exacte : '.$topCandidate['client']->name.' ('.$topCandidate['reason'].')',
@@ -112,7 +113,7 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
                             Select::make("{$prefix}.client_id")
                                 ->label('Client existant')
                                 ->options($clientOptions)
-                                ->default($topCandidate['client']->id ?? null)
+                                ->default($topClient?->id)
                                 ->searchable()
                                 ->live()
                                 ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'associate')
@@ -131,7 +132,7 @@ class ProvisionRegistrationClientsBulkAction extends BulkAction
 
                             Checkbox::make("{$prefix}.replace_invoicing_email")
                                 ->label('Remplacer l\'e-mail de facturation du client par : '.($data['invoicing_email'] ?: $data['email']))
-                                ->default(fn () => blank($topCandidate['client']?->invoicing_email))
+                                ->default($topClient ? blank($topClient->invoicing_email) : false)
                                 ->columnSpanFull()
                                 ->visible(fn (Get $get): bool => $get("{$prefix}.mode") === 'associate' && filled($data['invoicing_email'] ?: $data['email'])),
 

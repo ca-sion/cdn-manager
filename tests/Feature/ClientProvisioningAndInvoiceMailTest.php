@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Models\User;
 use App\Models\Client;
 use App\Models\School;
+use Livewire\Livewire;
 use App\Models\Contact;
 use App\Models\Edition;
 use App\Models\Invoice;
@@ -16,6 +18,7 @@ use App\Services\EngagementSnapshot;
 use App\Notifications\ClientSendInvoice;
 use App\Services\ClientProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Filament\Resources\RunRegistrationResource\Pages\ListRunRegistrations;
 
 uses(RefreshDatabase::class);
 
@@ -241,4 +244,62 @@ it('replaces client invoicing_email only when explicitly requested during associ
     );
 
     expect($client->fresh()->invoicing_email)->toBe('nouveau@entreprise.ch');
+});
+
+it('mounts and executes provisionClients bulk action on ListRunRegistrations without error', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $existing = Client::create([
+        'name'            => 'Club Existant SA',
+        'invoicing_email' => 'old@club.ch',
+        'postal_code'     => '1950',
+        'locality'        => 'Sion',
+    ]);
+
+    $regExisting = RunRegistration::create([
+        'run_registration_type'  => RunRegistrationType::Company,
+        'company_name'           => 'Club Existant SA',
+        'invoicing_company_name' => 'Club Existant SA',
+        'invoicing_email'        => 'old@club.ch',
+        'invoicing_locality'     => 'Sion',
+        'invoicing_postal_code'  => '1950',
+    ]);
+
+    $regNew = RunRegistration::create([
+        'run_registration_type'  => RunRegistrationType::Company,
+        'company_name'           => 'Nouvelle Société SA',
+        'invoicing_company_name' => 'Nouvelle Société Facturation SA',
+        'invoicing_email'        => 'facture@nouvellesociete.ch',
+        'invoicing_locality'     => 'Sion',
+        'invoicing_postal_code'  => '1950',
+    ]);
+
+    Livewire::test(ListRunRegistrations::class)
+        ->mountTableBulkAction('provisionClients', [$regExisting, $regNew])
+        ->callMountedTableBulkAction();
+
+    expect($regExisting->fresh()->client_id)->toBe($existing->id)
+        ->and($regNew->fresh()->client_id)->not->toBeNull();
+});
+
+it('displays the target invoicing email column on ListRunRegistrations', function () {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    $client = Client::create([
+        'name'            => 'Entreprise Affichage SA',
+        'invoicing_email' => 'compta-reelle@affichage.ch',
+    ]);
+
+    RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::Company,
+        'client_id'             => $client->id,
+        'company_name'          => 'Entreprise Affichage SA',
+        'invoicing_email'       => 'autre-saisie@affichage.ch',
+    ]);
+
+    Livewire::test(ListRunRegistrations::class)
+        ->assertSee('compta-reelle@affichage.ch')
+        ->assertSee('autre-saisie@affichage.ch (différent)');
 });
