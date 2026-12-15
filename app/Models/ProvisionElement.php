@@ -213,6 +213,10 @@ class ProvisionElement extends Model implements HasMedia, Sortable
      */
     public function isInvoiceable(): bool
     {
+        if (in_array($this->status, [ProvisionElementStatusEnum::Cancelled, ProvisionElementStatusEnum::Suspended], true)) {
+            return false;
+        }
+
         return (bool) ($this->has_product ?? ($this->provision?->product_id !== null));
     }
 

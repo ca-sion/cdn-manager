@@ -16,6 +16,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Facades\Cache;
 use Sprain\SwissQrBill\QrCode\QrCode;
+use App\Enums\ProvisionElementStatusEnum;
 use Sprain\SwissQrBill\PaymentPart\Output\DisplayOptions;
 use Sprain\SwissQrBill\DataGroup\Element\PaymentReference;
 use Sprain\SwissQrBill\DataGroup\Element\StructuredAddress;
@@ -270,10 +271,15 @@ class InvoiceService
             }
         }
 
+        $active = $all->reject(fn (ProvisionElement $e) => in_array($e->status, [
+            ProvisionElementStatusEnum::Cancelled,
+            ProvisionElementStatusEnum::Suspended,
+        ], true));
+
         return [
             'to_invoice'      => $candidates->reject(fn ($e) => in_array($e->id, $taken, true))->values(),
             'invoiced'        => $invoiced,
-            'without_product' => $all->count() - $candidates->count(),
+            'without_product' => $active->count() - $candidates->count(),
             'legacy_invoices' => self::legacyProvisionInvoices($clientId),
         ];
     }

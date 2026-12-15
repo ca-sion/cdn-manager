@@ -15,12 +15,14 @@ use App\Models\ClientCategory;
 use App\Models\RunRegistration;
 use App\Enums\InvoiceStatusEnum;
 use App\Models\ProvisionElement;
+use App\Services\InvoiceService;
 use App\Enums\EngagementStageEnum;
 use App\Enums\RunRegistrationType;
 use App\Enums\EngagementStatusEnum;
 use App\Services\ClientMergeService;
 use App\Services\EngagementSnapshot;
 use App\Notifications\ClientSendInvoice;
+use App\Enums\ProvisionElementStatusEnum;
 use App\Filament\Resources\ClientResource;
 use App\Services\ClientProvisioningService;
 use App\Services\RegistrationTableReconciler;
@@ -509,4 +511,50 @@ it('unchecks lost, cancelled and action_required clients by default in BulkInvoi
         ->and($preview['descriptions'][$lost->id])->toContain('Perdu')
         ->and($preview['descriptions'][$cancelled->id])->toContain('Annulé')
         ->and($preview['descriptions'][$actionReq->id])->toContain('Action requise');
+});
+
+it('excludes cancelled and suspended provision elements from invoicing', function () {
+    $provision = Provision::factory()->create(['name' => 'Bâche', 'product_id' => null, 'edition_id' => 1]);
+    $client = Client::create(['name' => 'Client Prestations Mixtes', 'invoicing_email' => 'ok@test.ch']);
+
+    $confirmed = ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $client->id,
+        'provision_id'   => $provision->id,
+        'edition_id'     => 1,
+        'status'         => ProvisionElementStatusEnum::Confirmed,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 400,
+    ]);
+
+    ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $client->id,
+        'provision_id'   => $provision->id,
+        'edition_id'     => 1,
+        'status'         => ProvisionElementStatusEnum::Cancelled,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 250,
+    ]);
+
+    ProvisionElement::factory()->create([
+        'recipient_type' => Client::class,
+        'recipient_id'   => $client->id,
+        'provision_id'   => $provision->id,
+        'edition_id'     => 1,
+        'status'         => ProvisionElementStatusEnum::Suspended,
+        'has_product'    => true,
+        'quantity'       => 1,
+        'cost'           => 150,
+    ]);
+
+    $preview = InvoiceService::previewInvoiceByClient($client->id);
+    $overview = InvoiceService::billingOverview($client->id);
+
+    expect($preview['count'])->toBe(1)
+        ->and($preview['amount'])->toBe(400.0)
+        ->and($overview['to_invoice']->pluck('id')->all())->toBe([$confirmed->id])
+        ->and($overview['without_product'])->toBe(0);
 });

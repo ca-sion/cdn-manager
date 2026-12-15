@@ -23,7 +23,12 @@ class ProvisionElementFactory extends Factory
             'recipient_id'   => 1,
             'recipient_type' => 'App\Models\Client',
             'provision_id'   => 1,
-            'status'         => fake('fr_CH')->randomElement(ProvisionElementStatusEnum::class),
+            'status'         => fake('fr_CH')->randomElement([
+                ProvisionElementStatusEnum::Confirmed,
+                ProvisionElementStatusEnum::ToPrepare,
+                ProvisionElementStatusEnum::Ready,
+                ProvisionElementStatusEnum::Done,
+            ]),
         ];
     }
 }
