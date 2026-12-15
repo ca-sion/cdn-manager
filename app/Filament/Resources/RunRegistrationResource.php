@@ -19,6 +19,7 @@ use Rap2hpoutre\FastExcel\FastExcel;
 use Filament\Actions\BulkActionGroup;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Text;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Tables\Columns\TextColumn;
@@ -29,6 +30,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Illuminate\Database\Eloquent\Builder;
 use App\Filament\Actions\InvoicePdfAction;
 use App\Filament\Actions\SendInvoiceAction;
+use App\Services\ClientProvisioningService;
 use App\Filament\Actions\RelaunchInvoiceAction;
 use App\Filament\Actions\PrintEliteContractAction;
 use App\Filament\Actions\SendClientVouchersAction;
@@ -36,6 +38,7 @@ use App\Filament\Actions\RegistrationExportActions;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use App\Filament\Actions\GenerateRegistrationInvoiceAction;
 use App\Filament\Actions\GenerateRegistrationInvoicesBulkAction;
+use App\Filament\Actions\ProvisionRegistrationClientsBulkAction;
 use App\Filament\Resources\RunRegistrationResource\Pages\EditRunRegistration;
 use App\Filament\Resources\RunRegistrationResource\Pages\ListRunRegistrations;
 use App\Filament\Resources\RunRegistrationResource\Pages\CreateRunRegistration;
@@ -271,31 +274,63 @@ class RunRegistrationResource extends Resource
                                 ->required(),
                         ])
                         ->action(function (RunRegistration $record, array $data) {
-                            $record->client_id = $data['client_id'];
-                            $record->save();
+                            $client = Client::findOrFail((int) $data['client_id']);
+                            app(ClientProvisioningService::class)->associateRegistrationsToClient([$record], $client, syncContact: true);
                             Notification::make()->title('Client associé avec succès.')->success()->send();
                         }),
 
-                    // Quick Client Creation
+                    // Quick Client Creation (with duplicate check)
                     Action::make('createClient')
                         ->label('Créer client rapide')
                         ->icon('heroicon-o-user-plus')
-                        ->requiresConfirmation()
                         ->modalHeading('Créer un nouveau client à partir de cette inscription')
-                        ->modalDescription('Un nouveau client sera créé pré-rempli avec les coordonnées de facturation.')
-                        ->action(function (RunRegistration $record) {
-                            $name = $record->invoicing_company_name ?: ($record->company_name ?: ($record->school_name ?: ($record->contact_first_name.' '.$record->contact_last_name)));
-                            $client = Client::create([
-                                'name'        => $name,
-                                'address'     => $record->invoicing_address,
-                                'postal_code' => $record->invoicing_postal_code,
-                                'city'        => $record->invoicing_locality,
-                                'email'       => $record->invoicing_email ?: $record->contact_email,
-                                'phone'       => $record->contact_phone,
-                            ]);
+                        ->modalDescription('Vérifiez les coordonnées pré-remplies avant de créer le client.')
+                        ->schema(function (RunRegistration $record): array {
+                            $service = app(ClientProvisioningService::class);
+                            $data = $service->extractClientData($record);
+                            $candidates = $service->findCandidates($record);
 
-                            $record->client_id = $client->id;
-                            $record->save();
+                            $components = [];
+                            if ($candidates->isNotEmpty()) {
+                                $top = $candidates->first();
+                                $components[] = Text::make(
+                                    'Attention, client existant similaire détecté : '.$top['client']->name.' ('.$top['reason'].'). '
+                                    .'Utilisez « Associer à un client » si c\'est le même organisme.'
+                                )->color('warning');
+                            }
+
+                            $components[] = TextInput::make('name')
+                                ->label('Nom du client')
+                                ->default($data['name'])
+                                ->required();
+
+                            $components[] = TextInput::make('email')
+                                ->label('E-mail')
+                                ->email()
+                                ->default($data['email']);
+
+                            $components[] = TextInput::make('address')
+                                ->label('Adresse')
+                                ->default($data['address']);
+
+                            $components[] = TextInput::make('postal_code')
+                                ->label('NPA')
+                                ->default($data['postal_code']);
+
+                            $components[] = TextInput::make('locality')
+                                ->label('Localité')
+                                ->default($data['locality']);
+
+                            return $components;
+                        })
+                        ->action(function (RunRegistration $record, array $data) {
+                            app(ClientProvisioningService::class)->createClientFromRegistration($record, [
+                                'name'        => $data['name'] ?? null,
+                                'email'       => $data['email'] ?? null,
+                                'address'     => $data['address'] ?? null,
+                                'postal_code' => $data['postal_code'] ?? null,
+                                'locality'    => $data['locality'] ?? null,
+                            ]);
 
                             Notification::make()->title('Client créé et associé !')->success()->send();
                         })
@@ -390,6 +425,7 @@ class RunRegistrationResource extends Resource
             ->toolbarActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make(),
+                    ProvisionRegistrationClientsBulkAction::make(),
                     GenerateRegistrationInvoicesBulkAction::make(),
                     ...RegistrationExportActions::bulk(),
                 ]),

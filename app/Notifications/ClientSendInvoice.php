@@ -39,27 +39,26 @@ class ClientSendInvoice extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $editionYear = $this->invoice->edition?->year;
+        $dueDate = Carbon::parse($this->invoice->due_date)->locale('fr_CH')->isoFormat('L');
+        $isCourses = $this->invoice->type() === 'courses';
 
-        $provisionElements = '';
-        foreach ($notifiable->currentProvisionElements->where('provision.format_indicator', '!=', null) as $pe) {
-            $provisionElements .= ($pe->provision->description ? '## '.$pe->provision->description : '## '.$pe->provision->name)."\n";
-            $provisionElements .= $pe->provision->dimensions_indicator ? '- Dimensions : '.$pe->provision->dimensions_indicator."\n" : null;
-            $provisionElements .= $pe->provision->format_indicator ? '- Format : '.$pe->provision->format_indicator."\n" : null;
-            $provisionElements .= $pe->provision->contact_indicator ? '- A transmettre à : '.$pe->provision->contact_indicator."\n" : null;
-            $provisionElements .= $pe->provision->due_date_indicator ? '- Délai : '.$pe->provision->due_date_indicator."\n" : null;
-            $provisionElements .= $pe->textual_indicator ? '- Mention  : '.$pe->textual_indicator."\n" : null;
-            $provisionElements .= "\n";
-        }
+        $introLine = $isCourses
+            ? 'Suite à votre inscription à la Course de Noël et Trail des Châteaux '.$editionYear.', nous vous adressons la présente facture (F'.$this->invoice->number.'). Pour la visionner, cliquez sur le bouton ci-après.'
+            : 'Selon notre partenariat, nous vous adressons la présente facture pour le versement du montant convenu. Pour la visionner, cliquez sur le bouton ci-après.';
+
+        $closingLine = $isCourses
+            ? 'Nous vous remercions chaleureusement pour votre participation.'
+            : 'Nous vous remercions chaleureusement pour votre généreux soutien.';
 
         return (new MailMessage)
             ->subject('Course de Noël et Trail des Châteaux '.$editionYear.' - Facture (F'.$this->invoice->number.')')
             ->replyTo('info@coursedenoel.ch')
             ->bcc('info@coursedenoel.ch')
             ->greeting('Bonjour,')
-            ->line('Selon notre partenariat, nous vous adressons la présente facture pour le versement du montant convenu. Pour la visionner, cliquer sur le bouton ci-après.')
+            ->line($introLine)
             ->action('Visionner la facture', $this->invoice->link)
-            ->line('Vous pouvez la payer d\'ici au '.Carbon::parse($this->invoice->due_date)->locale('fr_CH')->isoFormat('L').' en utilisant le bulletin de versement (QR-facture) attaché.')
-            ->line('Nous vous remercions chaleureusement pour votre généreux soutien.')
+            ->line('Vous pouvez la payer d\'ici au '.$dueDate.' en utilisant le bulletin de versement (QR-facture) figurant sur la facture.')
+            ->line($closingLine)
             ->line(new HtmlString('Je reste à votre disposition pour toutes questions ou remarques.<br>Meilleures salutations'))
             ->salutation('Michael Ravedoni, Administration');
     }

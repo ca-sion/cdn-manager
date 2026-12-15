@@ -39,20 +39,6 @@ class ClientSendInvoiceRelaunch extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $editionYear = $this->invoice->edition?->year;
-
-        $provisionElements = '';
-        foreach ($notifiable->currentProvisionElements->where('provision.format_indicator', '!=', null) as $pe) {
-            $provisionElements .= ($pe->provision->description ? '## '.$pe->provision->description : '## '.$pe->provision->name)."\n";
-            $provisionElements .= $pe->provision->dimensions_indicator ? '- Dimensions : '.$pe->provision->dimensions_indicator."\n" : null;
-            $provisionElements .= $pe->provision->format_indicator ? '- Format : '.$pe->provision->format_indicator."\n" : null;
-            $provisionElements .= $pe->provision->contact_indicator ? '- A transmettre à : '.$pe->provision->contact_indicator."\n" : null;
-            $provisionElements .= $pe->provision->due_date_indicator ? '- Délai : '.$pe->provision->due_date_indicator."\n" : null;
-            $provisionElements .= $pe->textual_indicator ? '- Mention  : '.$pe->textual_indicator."\n" : null;
-            $provisionElements .= "\n";
-
-            $currentEditionYear = $pe->edition?->year;
-        }
-
         $invoiceDate = Carbon::parse($this->invoice->date)->locale('fr_CH')->isoFormat('L');
         $invoiceNumber = $this->invoice->number;
 

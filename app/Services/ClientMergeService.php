@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Client;
+use App\Models\School;
+use App\Models\RunRegistration;
 use App\Models\ClientEngagement;
 use Illuminate\Support\Facades\DB;
 
@@ -29,6 +31,8 @@ class ClientMergeService
             $secondaryClient->invoices()->update(['client_id' => $primaryClient->id]);
             $secondaryClient->documents()->update(['client_id' => $primaryClient->id]);
             $secondaryClient->provisionElements()->update(['recipient_id' => $primaryClient->id]);
+            RunRegistration::where('client_id', $secondaryClient->id)->update(['client_id' => $primaryClient->id]);
+            School::where('client_id', $secondaryClient->id)->update(['client_id' => $primaryClient->id]);
 
             // 3. Handle Many-to-Many for Contacts
             $secondaryContacts = $secondaryClient->contacts()->pluck('contacts.id');

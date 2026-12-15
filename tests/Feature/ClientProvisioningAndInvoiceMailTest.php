@@ -1,0 +1,207 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Client;
+use App\Models\School;
+use App\Models\Contact;
+use App\Models\Edition;
+use App\Models\Invoice;
+use App\Enums\ContactRoleEnum;
+use App\Models\RunRegistration;
+use App\Enums\InvoiceStatusEnum;
+use App\Enums\RunRegistrationType;
+use App\Services\ClientMergeService;
+use App\Notifications\ClientSendInvoice;
+use App\Services\ClientProvisioningService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Edition::firstOrCreate(['id' => 1], ['name' => '2026', 'year' => '2026']);
+});
+
+it('creates a client from a run registration using locality instead of city and attaches the contact', function () {
+    $registration = RunRegistration::create([
+        'run_registration_type'  => RunRegistrationType::Company,
+        'company_name'           => 'Boulangerie Alpine SA',
+        'invoicing_company_name' => 'Boulangerie Alpine SA',
+        'invoicing_address'      => 'Rue du Grand-Pont 12',
+        'invoicing_postal_code'  => '1950',
+        'invoicing_locality'     => 'Sion',
+        'invoicing_email'        => 'compta@alpine.ch',
+        'contact_first_name'     => 'Jean',
+        'contact_last_name'      => 'Dupont',
+        'contact_email'          => 'jean@alpine.ch',
+        'contact_phone'          => '027 123 45 67',
+    ]);
+
+    $service = app(ClientProvisioningService::class);
+    $client = $service->createClientFromRegistration($registration);
+
+    expect($client->name)->toBe('Boulangerie Alpine SA')
+        ->and($client->locality)->toBe('Sion')
+        ->and($client->postal_code)->toBe('1950')
+        ->and($client->invoicing_email)->toBe('compta@alpine.ch')
+        ->and($registration->fresh()->client_id)->toBe($client->id);
+
+    $contact = $client->contacts()->first();
+    expect($contact)->not->toBeNull()
+        ->and($contact->email)->toBe('jean@alpine.ch')
+        ->and($contact->pivot->type)->toBe(ContactRoleEnum::Administration->value);
+});
+
+it('detects exact and probable duplicate clients and groups bulk registrations', function () {
+    $existing = Client::create([
+        'name'            => 'École primaire de Champsec',
+        'postal_code'     => '1950',
+        'locality'        => 'Sion',
+        'invoicing_email' => 'direction@champsec.ch',
+    ]);
+
+    $school = School::create([
+        'name'        => 'École de Champsec',
+        'postal_code' => '1950',
+        'locality'    => 'Sion',
+        'client_id'   => $existing->id,
+    ]);
+
+    $reg1 = RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::School,
+        'school_id'             => $school->id,
+        'school_name'           => 'École de Champsec',
+        'contact_email'         => 'prof1@champsec.ch',
+    ]);
+
+    $reg2 = RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::School,
+        'school_id'             => $school->id,
+        'school_name'           => 'École de Champsec',
+        'contact_email'         => 'prof2@champsec.ch',
+    ]);
+
+    $regNew = RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::Company,
+        'company_name'          => 'Garage du Rhône Sàrl',
+        'invoicing_postal_code' => '1950',
+        'invoicing_locality'    => 'Sion',
+        'invoicing_email'       => 'info@garagerhone.ch',
+    ]);
+
+    $service = app(ClientProvisioningService::class);
+    $groups = array_values($service->groupRegistrations(RunRegistration::all()));
+
+    expect($groups)->toHaveCount(2);
+
+    $schoolGroup = collect($groups)->firstWhere('status', 'exact');
+    $newGroup = collect($groups)->firstWhere('status', 'new');
+
+    expect($schoolGroup)->not->toBeNull()
+        ->and($schoolGroup['registrations'])->toHaveCount(2)
+        ->and($schoolGroup['candidates']->first()['client']->id)->toBe($existing->id)
+        ->and($newGroup)->not->toBeNull()
+        ->and($newGroup['data']['name'])->toBe('Garage du Rhône Sàrl');
+});
+
+it('preserves existing contacts and invoicing_email when associating a new registration contact', function () {
+    $client = Client::create([
+        'name'            => 'Ville de Sion',
+        'email'           => 'info@sion.ch',
+        'invoicing_email' => 'factures@sion.ch',
+    ]);
+
+    $sponsorContact = Contact::create([
+        'first_name' => 'Marc',
+        'last_name'  => 'Sponsor',
+        'email'      => 'marc@sion.ch',
+    ]);
+    $client->contacts()->attach($sponsorContact->id, ['type' => ContactRoleEnum::Commercial->value]);
+
+    $registration = RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::Company,
+        'company_name'          => 'Ville de Sion',
+        'invoicing_email'       => 'autre-facture@sion.ch',
+        'contact_first_name'    => 'Sophie',
+        'contact_last_name'     => 'Sport',
+        'contact_email'         => 'sophie.sport@sion.ch',
+    ]);
+
+    app(ClientProvisioningService::class)->associateRegistrationsToClient([$registration], $client);
+
+    $client->refresh();
+    expect($client->invoicing_email)->toBe('factures@sion.ch')
+        ->and($client->contacts()->count())->toBe(2)
+        ->and($client->contacts()->where('email', 'marc@sion.ch')->exists())->toBeTrue()
+        ->and($client->contacts()->where('email', 'sophie.sport@sion.ch')->exists())->toBeTrue();
+});
+
+it('reassigns run registrations when merging duplicate clients', function () {
+    $primary = Client::create(['name' => 'Client Principal']);
+    $secondary = Client::create(['name' => 'Client Doublon']);
+
+    $registration = RunRegistration::create([
+        'run_registration_type' => RunRegistrationType::Company,
+        'client_id'             => $secondary->id,
+        'company_name'          => 'Client Doublon',
+    ]);
+
+    app(ClientMergeService::class)->merge(
+        $primary,
+        $secondary,
+        ['note' => null, 'invoicing_note' => null],
+        $primary,
+        $secondary
+    );
+
+    expect($registration->fresh()->client_id)->toBe($primary->id)
+        ->and($secondary->fresh()->trashed())->toBeTrue();
+});
+
+it('tailors invoice email copy for courses vs prestations without attaching pdf or amount', function () {
+    $client = Client::create([
+        'name'            => 'École Test',
+        'invoicing_email' => 'ecole@test.ch',
+    ]);
+
+    $courseInvoice = Invoice::create([
+        'client_id'  => $client->id,
+        'edition_id' => 1,
+        'number'     => '2026001',
+        'date'       => now(),
+        'due_date'   => now()->addDays(30),
+        'status'     => InvoiceStatusEnum::Ready,
+        'meta'       => ['source' => 'run_registrations'],
+        'positions'  => [
+            ['name' => 'Inscriptions', 'cost' => 120, 'run_registration_element_ids' => [1, 2]],
+        ],
+    ]);
+
+    $prestationInvoice = Invoice::create([
+        'client_id'  => $client->id,
+        'edition_id' => 1,
+        'number'     => '2026002',
+        'date'       => now(),
+        'due_date'   => now()->addDays(30),
+        'status'     => InvoiceStatusEnum::Ready,
+        'positions'  => [
+            ['name' => 'Bâche', 'cost' => 500, 'provision_element_id' => 10],
+        ],
+    ]);
+
+    $courseMail = (new ClientSendInvoice($courseInvoice))->toMail($client);
+    $prestationMail = (new ClientSendInvoice($prestationInvoice))->toMail($client);
+
+    $courseBody = implode(' ', $courseMail->introLines).' '.implode(' ', $courseMail->outroLines);
+    $prestationBody = implode(' ', $prestationMail->introLines).' '.implode(' ', $prestationMail->outroLines);
+
+    expect($courseMail->attachments)->toBeEmpty()
+        ->and($courseBody)->toContain('Suite à votre inscription')
+        ->and($courseBody)->not->toContain('partenariat')
+        ->and($courseBody)->not->toContain('120')
+        ->and($courseBody)->not->toContain('attaché')
+        ->and($prestationMail->attachments)->toBeEmpty()
+        ->and($prestationBody)->toContain('Selon notre partenariat')
+        ->and($prestationBody)->not->toContain('500')
+        ->and($prestationBody)->not->toContain('attaché');
+});

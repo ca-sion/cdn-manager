@@ -2,6 +2,7 @@
 
 namespace App\Filament\Actions;
 
+use Throwable;
 use Filament\Actions\Action;
 use App\Enums\InvoiceStatusEnum;
 use Illuminate\Database\Eloquent\Model;
@@ -54,9 +55,18 @@ class SendInvoiceAction extends Action
                     return;
                 }
 
-                $invoice->client->notify(new ClientSendInvoice($invoice));
-                $invoice->update(['status' => InvoiceStatusEnum::Sent]);
-                Notification::make()->title('Facture '.$invoice->number.' envoyée')->success()->send();
+                try {
+                    $invoice->client->notify(new ClientSendInvoice($invoice));
+                    $invoice->update(['status' => InvoiceStatusEnum::Sent]);
+                    Notification::make()->title('Facture '.$invoice->number.' envoyée')->success()->send();
+                } catch (Throwable $e) {
+                    report($e);
+                    Notification::make()
+                        ->title('Erreur lors de l\'envoi de la facture '.$invoice->number)
+                        ->body($e->getMessage())
+                        ->danger()
+                        ->send();
+                }
             });
     }
 }
